@@ -1,0 +1,116 @@
+# BINOMIO K9: USAR — Resumen del Proyecto
+
+Simulador táctico 3D en primera persona de búsqueda y rescate canino (K9 USAR) para navegador, basado en metodología INSARAG y protocolos de entrenamiento ASECC/ACECC Argentina e IRO. Interfaz y textos bilingües (ES / EN, español por defecto).
+
+---
+
+## 1. Arquitectura y Tecnologías
+
+- Frontend: React 19 + TypeScript + Vite 8 + Tailwind CSS v4
+- Motor 3D: Three.js (WebGL en tiempo real, ACESFilmicToneMapping, PCFSoftShadowMap, RoomEnvironment IBL)
+- Audio: Síntesis procedural Web Audio (src/game/audio.ts) con pasos según superficie, ambiente de viento/lluvia y confirmaciones de radio
+- Persistencia local: localStorage (binomio_k9_usar_records_v1) para mejores puntajes por escenario
+
+---
+
+## 2. Estructura de Archivos
+
+index.html                         - Viewport mobile-friendly (viewport-fit=cover), fuentes y metadatos
+src/
+  App.tsx                          - Orquestador del ciclo de vida del motor, HUD, briefing, pausa y debrief
+  index.css                        - Tailwind v4, reglas táctiles (overscroll/touch-callout) y utilidades
+  components/
+    BriefingOverlay.tsx            - Selección de escenario, despliegue, clima, raza K9, equipo USAR/ICS (con pestañas móviles)
+    MissionHUD.tsx                 - HUD táctico, brújula/viento, checklist ACECC, K9-CAM/IR y radio con retrato real
+    MobileTouchControls.tsx        - Joystick analógico izquierdo, look pad multitáctil derecho y barra deslizable K9
+    DebriefOverlay.tsx             - Informe final INSARAG, puntaje, calificación (A+ a C) y récord guardado
+  game/
+    types.ts                       - Tipos TypeScript (razas, escenarios, equipos USAR, HUD, debrief)
+    data.ts                        - Catálogo de 7 razas, 12 escenarios, 5 climas, equipos USAR, rutas de imágenes y textos ES/EN
+    engine.ts                      - Motor 3D, física/colisiones, IA del K9, clima dinámico, réplicas sísmicas y API táctil
+    worldBuilder.ts                - Terreno, estructuras fracturadas, fachadas, camión USAR, sobrevivientes y panorámicas 360°
+    k9Model.ts                     - Modelo canino esculpido con pelaje direccional, patas, lengua animada y arnés MOLLE + K9-CAM
+    usarTeam.ts                    - Operadores USAR/ICS 3D articulados con casco, gafas, chaleco porta-placas y equipamiento por rol
+    handlerView.ts                 - Brazos en 1.ª persona con tela ripstop, guantes, spray INSARAG, radio y GPS de muñeca
+    textures.ts                    - Generadores procedurales PBR (pelaje, ripstop, rostros, pizarra ICS, spray, marcas INSARAG)
+    audio.ts                       - Motor de audio procedural (radio, pasos, clima ambiental)
+  assets/images/                   - Fotografías reales generadas e integradas en UI y mundo 3D
+    env_urban_panorama_1797829493390.jpg
+    env_rural_panorama_1797829494346.jpg
+    env_alpine_panorama_1797829495676.jpg
+    env_training_panorama_1797829494327.jpg
+    real_concrete_rubble_tex_1797829494845.jpg
+    usar_rescuer_portrait_1797829498015.jpg
+    k9_malinois_briefing_1797827891227.jpg
+    scenario_acecc_training_1797828381433.jpg
+    scenario_hatay_urban_1797827889695.jpg
+    scenario_atlas_rural_1797827890203.jpg
+    scenario_maule_alpine_1797827890336.jpg
+
+---
+
+## 3. Funcionalidades Implementadas
+
+### Unidades Caninas (7 razas especializadas)
+- Pastor Belga Malinois (malinois)
+- Pastor Alemán (gsd)
+- Labrador Retriever (labrador)
+- Golden Retriever (golden)
+- Border Collie (border_collie)
+- Bloodhound (bloodhound)
+- Bretón Español (brittany) con patrón de pelaje blanco/anaranjado y cola corta
+
+### Escenarios (12 misiones) y Zonas de Despliegue
+- Práctica: Campo de entrenamiento ACECC Argentina / IRO con checklist interactivo de 7 pasos (windCheck, fanSearch, directCast, k9Cam, barkOrConfirm, markInsarag, hydrate).
+- América: México (mexico), Guatemala 1976 (guatemala), Venezuela (venezuela), Valdivia (valdivia), Perú (peru), Haití (haiti), Ecuador (ecuador) y Loma Prieta (loma_prieta).
+- Mundo: Hatay (hatay), Atlas (atlas) y Maule (maule).
+- Despliegue táctico: 3 zonas de inserción seleccionables por escenario.
+
+### Comando de Incidentes (SCI / ICS) y Equipos USAR
+- Clasificación seleccionable: Liviano (light), Mediano (medium) y Pesado (heavy), con cantidad de personal y roles acordes al nivel (ic-lead, resc-1, med-1, eng-1, aco-1, log-1, resc-2).
+- Puesto de mando 3D en escena: carpa táctica, mesa con laptop, pizarra SCI/ICS dinámica, torre de iluminación (doble en equipos pesados), barreras Jersey, sacos de arena, cilindros de oxígeno, camilla Stokes, cuerda enrollada y vehículo USAR.
+- Apoyo acústico Delsar (R) con marcación de rumbo y distancia al origen del golpeteo.
+
+### Comandos Tácticos K9 y Herramientas (PC)
+- 1: Avanzar / Buscar
+- 2: Dirigir a punto (cast)
+- Q: Búsqueda en abanico
+- 3: Llamar al pie (recall)
+- 4: Quieto / Mantener posición (stay)
+- B: Orden de ladrido
+- X / 5: Confirmar víctima / registrar falso olor
+- 6: Hidratar y descansar al perro
+- T: Alternar cámara acoplada al arnés (K9-CAM) / N: modo infrarrojo (IR)
+- C: Agacharse (protección ante réplicas sísmicas)
+- G: Tiza/polvo indicador de deriva de viento
+- F: Linterna frontal
+- M: Pintar marcación estructural INSARAG
+- R: Solicitar ping acústico ICS / Delsar
+- V: Cambiar clima (clear_dust, heavy_rain, dense_fog, alpine_snow, night_blackout)
+- H: Mostrar/ocultar dock de comandos
+
+### Mejoras de Realismo Visual y Fotográfico
+- Personajes y K9:
+  - Anatomía canina esculpida con torso orgánico continuo, mapa de relieve direccional de pelaje, patas moldeadas, lengua/nariz/ojos con clearcoat y arnés MOLLE con bolsas, mosquetón, antena GPS, baliza dorsal y óptica K9-CAM.
+  - Operadores USAR articulados con tela ripstop desgastada, rostros con textura y suciedad, casco táctico con linterna y gafas, headset con micrófono y equipo específico por rol.
+  - Brazos en primera persona con mangas ripstop, guantes tácticos, lata de spray INSARAG etiquetada, radio y GPS de muñeca.
+- Estructuras y Escenarios:
+  - Losas de hormigón fracturadas determinísticamente (createFracturedSlabGeo).
+  - Fachadas urbanas con ventanas huecas, columnas con varillas y estribos expuestos, escalera diagonal colapsada, tuberías PVC salientes, auto aplastado y farola caída.
+  - Vehículo de rescate USAR detallado (capó, parabrisas, defensa bullbar, faros LED, barra de luces bicolor, rines, portaequipajes y escalera).
+  - Cámaras de colapso (voids) inaccesibles para el guía pero explorables con K9-CAM, con sobrevivientes articulados, manta térmica reflectante tipo Mylar y celular encendido iluminando el hueco.
+- Fotografía Real Integrada:
+  - Panorámicas fotográficas de 360° para los 4 arquetipos (training, urban, rural, alpine) fundidas verticalmente con el cielo y la niebla dinámica.
+  - Textura fotográfica real de hormigón fracturado aplicada a escombros y estructuras urbanas/entrenamiento.
+  - Las 12 tarjetas de escenario muestran fotografías reales.
+  - Retrato documental real del especialista USAR integrado en el panel de equipo del briefing y en los avisos de radio en vivo del HUD.
+- Iluminación y encuadre: Exposición ACES ajustada (1.12), luz solar reforzada (2.55) y viñeteado táctico sutil sin backdrop-blur sobre el canvas WebGL.
+
+### Controles Táctiles para Celular / Navegador Móvil
+- Detección automática en pantallas táctiles/móviles y botón manual de alternancia en la barra superior.
+- Palanca analógica izquierda (MobileTouchControls.tsx) con pointerId independiente, zona muerta suave y sprint automático al empujar al frente.
+- Área táctil derecha multitáctil para girar la cámara simultáneamente mientras se camina, sin bloquear ni usar requestPointerLock en eventos touch.
+- Botones táctiles de pulgar para Agacharse, Confirmar y aviso contextual dinámico (pintar marca INSARAG o confirmar víctima).
+- Barra inferior horizontal deslizable con todas las órdenes del K9, K9-CAM, IR, marcado, hidratación, viento, linterna, ping ICS y clima.
+- BriefingOverlay.tsx móvil: pestañas "Escenario y Clima" / "Perro K9 y Equipo" en pantallas pequeñas para elegir las 7 razas (incluido Bretón Español) y la clasificación USAR/ICS desde el teléfono.
+- index.html / index.css: viewport-fit=cover, touch-action: none en el canvas, overscroll-behavior: none y prevención de selección/callout accidental en iOS/Android.

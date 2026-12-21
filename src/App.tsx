@@ -1,0 +1,273 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import { BriefingOverlay } from './components/BriefingOverlay';
+import { DebriefOverlay } from './components/DebriefOverlay';
+import { MissionHUD } from './components/MissionHUD';
+import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
+import { SARGameEngine } from './game/engine';
+import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
+
+const STORAGE_KEY = 'binomio_k9_usar_records_v1';
+
+type RecordsMap = Partial<Record<ScenarioId, number>>;
+
+function loadRecords(): RecordsMap {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as RecordsMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRecord(scenarioId: ScenarioId, score: number): RecordsMap {
+  const prev = loadRecords();
+  const next: RecordsMap = { ...prev, [scenarioId]: Math.max(prev[scenarioId] ?? 0, score) };
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+export default function App() {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<SARGameEngine | null>(null);
+
+  const [language, setLanguage] = useState<Language>('es');
+  const [scenarioId, setScenarioId] = useState<ScenarioId>('hatay');
+  const [breedId, setBreedId] = useState<BreedId>('malinois');
+  const [teamLevel, setTeamLevel] = useState<UsarTeamLevel>('heavy');
+  const [deploymentZoneId, setDeploymentZoneId] = useState<string>('boo');
+  const [weatherId, setWeatherId] = useState<WeatherId>('clear_dust');
+  const [dynamicWeather, setDynamicWeather] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [dockOpen, setDockOpen] = useState(true);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [debrief, setDebrief] = useState<MissionDebrief | null>(null);
+  const [records, setRecords] = useState<RecordsMap>(() => loadRecords());
+  const [contextLost, setContextLost] = useState(false);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const engine = new SARGameEngine(container, {
+      onHudUpdate: (snapshot) => {
+        setHud(snapshot);
+      },
+      onMissionComplete: (report) => {
+        setRecords(saveRecord(report.scenarioId, report.overallScore));
+        setDebrief(report);
+      },
+      onContextLost: () => {
+        setContextLost(true);
+      },
+    });
+    engineRef.current = engine;
+
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyH') {
+        setDockOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKey);
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const handleLanguageChange = (lang: Language) => {
+    setLanguage(lang);
+    engineRef.current?.setLanguage(lang);
+  };
+
+  const handleScenarioChange = (id: ScenarioId) => {
+    setScenarioId(id);
+    const sc = SCENARIOS[id];
+    if (sc) {
+      setWeatherId(sc.defaultWeather);
+      setTeamLevel(sc.recommendedTeamLevel);
+      setDeploymentZoneId(getDeploymentZones(sc)[0].id);
+    }
+    engineRef.current?.setScenario(id);
+  };
+
+  const handleBreedChange = (id: BreedId) => {
+    setBreedId(id);
+    engineRef.current?.setBreed(id);
+  };
+
+  const handleTeamLevelChange = (level: UsarTeamLevel) => {
+    setTeamLevel(level);
+    engineRef.current?.setTeamLevel(level);
+  };
+
+  const handleDeploymentZoneChange = (zoneId: string) => {
+    setDeploymentZoneId(zoneId);
+    engineRef.current?.setDeploymentZone(zoneId);
+  };
+
+  const handleWeatherChange = (id: WeatherId) => {
+    setWeatherId(id);
+    engineRef.current?.setWeather(id);
+  };
+
+  const handleDynamicWeatherChange = (enabled: boolean) => {
+    setDynamicWeather(enabled);
+    engineRef.current?.setDynamicWeather(enabled);
+  };
+
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    engineRef.current?.setMuted(next);
+  };
+
+  const handleStart = () => {
+    setDebrief(null);
+    engineRef.current?.startMission();
+  };
+
+  const handleCommand = (cmd: K9Command) => {
+    engineRef.current?.issueCommand(cmd);
+  };
+
+  const handleNextScenario = () => {
+    const idx = SCENARIO_LIST.findIndex((s) => s.id === scenarioId);
+    const next = SCENARIO_LIST[(idx + 1) % SCENARIO_LIST.length];
+    setScenarioId(next.id);
+    setWeatherId(next.defaultWeather);
+    setTeamLevel(next.recommendedTeamLevel);
+    setDeploymentZoneId(getDeploymentZones(next)[0].id);
+    setDebrief(null);
+    engineRef.current?.setScenario(next.id);
+    engineRef.current?.startMission();
+  };
+
+  const txt = UI_TEXT[language];
+  const phase = hud?.phase ?? 'briefing';
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-[#0b0d10]">
+      {/* Dedicated isolated WebGL canvas container */}
+      <div ref={mountRef} className="absolute inset-0 h-full w-full" />
+
+      {/* Subtle zero-blur cinematic lens vignette for tactical camera framing */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0)_58%,rgba(6,9,12,0.38)_100%)]" />
+
+      {contextLost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b0d10] p-6 text-center">
+          <div className="max-w-sm rounded border border-white/15 bg-[#12161c] p-5">
+            <h2 className="font-display text-xl font-bold text-white mb-2">WebGL</h2>
+            <p className="text-xs text-stone-300">
+              {language === 'es'
+                ? 'El contexto gráfico se interrumpió. Recargue la página para continuar.'
+                : 'Graphics context was lost. Please reload the page to continue.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {phase === 'briefing' && (
+        <BriefingOverlay
+          language={language}
+          scenarioId={scenarioId}
+          breedId={breedId}
+          teamLevel={teamLevel}
+          deploymentZoneId={deploymentZoneId}
+          weatherId={weatherId}
+          dynamicWeather={dynamicWeather}
+          muted={muted}
+          onLanguageChange={handleLanguageChange}
+          onScenarioChange={handleScenarioChange}
+          onBreedChange={handleBreedChange}
+          onTeamLevelChange={handleTeamLevelChange}
+          onDeploymentZoneChange={handleDeploymentZoneChange}
+          onWeatherChange={handleWeatherChange}
+          onDynamicWeatherChange={handleDynamicWeatherChange}
+          onToggleMute={handleToggleMute}
+          onStart={handleStart}
+        />
+      )}
+
+      {(phase === 'playing' || phase === 'paused') && hud && (
+        <MissionHUD
+          language={language}
+          hud={hud}
+          dockOpen={dockOpen}
+          muted={muted}
+          onToggleDock={() => setDockOpen((p) => !p)}
+          onCommand={handleCommand}
+          onToggleK9Cam={() => engineRef.current?.toggleCameraMode()}
+          onToggleIr={() => engineRef.current?.toggleK9CamIr()}
+          onToggleHeadlamp={() => engineRef.current?.toggleHeadlamp()}
+          onWindCheck={() => engineRef.current?.triggerWindCheck()}
+          onMarkVoid={() => engineRef.current?.tryMarkNearbyVoid()}
+          onIcsSupport={() => engineRef.current?.triggerIcsSupport()}
+          onCycleWeather={() => {
+            engineRef.current?.cycleWeather();
+          }}
+          onPause={() => engineRef.current?.setPaused(true)}
+          onToggleMute={handleToggleMute}
+          onVirtualMove={(sx, fy) => engineRef.current?.setVirtualMove(sx, fy)}
+          onTouchSprint={(s) => engineRef.current?.setTouchSprint(s)}
+          onRotateLook={(dx, dy) => engineRef.current?.rotateLookBy(dx, dy)}
+          onToggleCrouch={() => engineRef.current?.toggleCrouch()}
+          onContextAction={() => engineRef.current?.triggerContextAction()}
+        />
+      )}
+
+      {phase === 'paused' && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#090c10]/72 p-4">
+          <div className="flex w-full max-w-xs flex-col gap-3 rounded-lg border border-white/15 bg-[#0f1318] p-5 text-center">
+            <h2 className="font-display text-2xl font-bold text-white">{txt.pausedTitle}</h2>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.setPaused(false)}
+              className="rounded bg-[#e85d04] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f26a1b] cursor-pointer"
+            >
+              {txt.resume}
+            </button>
+            <button
+              type="button"
+              onClick={handleStart}
+              className="rounded border border-white/15 bg-[#171d24] px-4 py-2 text-sm text-stone-200 hover:border-white/35 cursor-pointer"
+            >
+              {txt.restart}
+            </button>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.returnToBriefing()}
+              className="rounded border border-white/12 bg-transparent px-4 py-2 text-sm text-stone-300 hover:text-white cursor-pointer"
+            >
+              {txt.changeSetup}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === 'debrief' && debrief && (
+        <DebriefOverlay
+          language={language}
+          debrief={debrief}
+          bestScore={records[debrief.scenarioId] ?? null}
+          onReplay={handleStart}
+          onNextScenario={handleNextScenario}
+          onChangeSetup={() => {
+            setDebrief(null);
+            engineRef.current?.returnToBriefing();
+          }}
+        />
+      )}
+    </div>
+  );
+}

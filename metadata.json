@@ -1,0 +1,6 @@
+{
+  "name": "BINOMIO K9: USAR",
+  "description": "Simulador táctico en primera persona de búsqueda y rescate canino (K9 USAR) bajo metodología INSARAG y protocolos ASECC/IRO, con clima dinámico y escenarios sísmicos reales.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

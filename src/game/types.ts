@@ -38,7 +38,8 @@ export type K9BehaviorState =
   | 'false_interest'
   | 'staying'
   | 'aftershock_down'
-  | 'hydrating';
+  | 'hydrating'
+  | 'rewarded';
 
 export type InsaragPhase = 'ASR-2' | 'ASR-3' | 'ASR-4' | 'COMPLETE';
 

@@ -1459,6 +1459,9 @@ export const UI_TEXT: Record<
     msgK9CamOn: string;
     msgK9CamOff: string;
     msgK9InVoid: string;
+    msgLetHimWork: string;
+    msgGoToDog: string;
+    msgNothingToMark: string;
     // Debrief
     debriefTitle: string;
     debriefSubtitle: string;
@@ -1559,6 +1562,7 @@ export const UI_TEXT: Record<
       staying: 'En espera',
       aftershock_down: 'Resguardado (sismo)',
       hydrating: 'Hidratando y descansando',
+      rewarded: 'Recibe su premio',
     },
     msgSearch: 'Orden de avance enviada. K9 rastreando viento en contra.',
     msgFanSearch: 'Búsqueda en abanico iniciada. Barrido lateral de escombros.',
@@ -1568,7 +1572,7 @@ export const UI_TEXT: Record<
     msgBark: 'Orden de ladrido enviada. Escuche el eco dentro del hueco.',
     msgHydrate: 'Hidratación administrada. Baja el estrés térmico.',
     msgMarked: 'Marcaje estructural INSARAG pintado en el acceso.',
-    msgConfirmed: 'Sobreviviente confirmado. Equipo de extracción en camino.',
+    msgConfirmed: 'Sobreviviente confirmado y perro premiado. Pinte la V de víctima con [M].',
     msgFalseAlert: 'Falsa alarma registrada. Verifique persistencia del ladrido.',
     msgDismissed: 'Foco de olor residual descartado correctamente.',
     msgWindCheck: 'Polvo trazador liberado para leer deriva del viento.',
@@ -1576,10 +1580,13 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Réplica finalizada. Binomio asegurado sin incidentes.',
     msgAftershockRisk: 'Réplica finalizada. Mantener al perro en espera evita lesiones.',
     msgMissionComplete: 'Sector despejado y marcado bajo metodología INSARAG.',
-    msgDogAlert: 'Ladrido continuo sostenido. Use [T] Cam arnés para inspeccionar y [X] confirmar.',
+    msgDogAlert: 'Ladrido sostenido en la fuente. Llegue hasta el perro, inspeccione con [T] y confirme con [X].',
     msgDogInterest: 'Olfateo breve e inestable. Posible distracción: evalúe antes de marcar.',
     msgK9CamOn: 'Enlace activo con cámara del arnés K9. Inspeccione el hueco.',
     msgK9CamOff: 'Retorno a perspectiva del guía.',
+    msgLetHimWork: 'El perro ya está en el olor. No le hable: déjelo trabajar y lea su conducta.',
+    msgGoToDog: 'Acérquese al perro para verificar la marcación.',
+    msgNothingToMark: 'Nada que marcar aún: espere la marcación del perro.',
     msgK9InVoid: 'El K9 ingresó en un espacio colapsado inaccesible. Pulse [T] para ver cámara.',
     debriefTitle: 'Informe final INSARAG',
     debriefSubtitle: 'Evaluación operativa del binomio guía-perro',
@@ -1677,6 +1684,7 @@ export const UI_TEXT: Record<
       staying: 'Holding stay',
       aftershock_down: 'Protected (quake)',
       hydrating: 'Hydrating & resting',
+      rewarded: 'Getting his reward',
     },
     msgSearch: 'Forward command sent. K9 advancing upwind.',
     msgFanSearch: 'Fan search active. Sweeping lateral debris arcs.',
@@ -1686,7 +1694,7 @@ export const UI_TEXT: Record<
     msgBark: 'Bark command sent. Listen for echo inside the void.',
     msgHydrate: 'Water administered. Thermal stress decreasing.',
     msgMarked: 'INSARAG structural marking painted on void access.',
-    msgConfirmed: 'Live survivor confirmed. Extraction team dispatched.',
+    msgConfirmed: 'Live survivor confirmed and dog rewarded. Paint the victim V with [M].',
     msgFalseAlert: 'False alert logged. Verify sustained bark before calling.',
     msgDismissed: 'Residual false scent pocket properly cleared.',
     msgWindCheck: 'Tracer chalk puff released to read wind drift.',
@@ -1694,10 +1702,13 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Aftershock ended. Team secured without incident.',
     msgAftershockRisk: 'Aftershock ended. Holding Stay protects the dog from debris.',
     msgMissionComplete: 'Sector cleared and marked under INSARAG protocol.',
-    msgDogAlert: 'Sustained bark alert. Press [T] K9 Cam to inspect void, then [X] confirm.',
+    msgDogAlert: 'Sustained bark at the source. Reach the dog, inspect with [T] and confirm with [X].',
     msgDogInterest: 'Brief, unstable sniffing. Likely distraction—verify before calling.',
     msgK9CamOn: 'K9 harness camera feed live. Inspect collapsed space.',
     msgK9CamOff: 'Returned to handler perspective.',
+    msgLetHimWork: 'Your dog is in scent. Stay quiet: let him work and read his behavior.',
+    msgGoToDog: 'Move up to the dog to verify the alert.',
+    msgNothingToMark: 'Nothing to mark yet: wait for the dog to alert.',
     msgK9InVoid: 'K9 entered inaccessible collapsed void. Press [T] for harness cam.',
     debriefTitle: 'INSARAG final report',
     debriefSubtitle: 'Operational handler–K9 team evaluation',

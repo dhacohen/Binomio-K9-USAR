@@ -1,809 +1,975 @@
 import * as THREE from 'three';
 import {
-  createBreedFurBumpTexture,
-  createBreedFurTexture,
-  createContactShadowTexture,
-  createSarVestTexture,
-  createTacticalFabricTextureSet,
-} from './textures';
+  BONE_NAMES,
+  BoneName,
+  boneParent,
+  createFurMaterial,
+  FurUniforms,
+  getStrandTexture,
+  sculptDog,
+  SculptedDog,
+} from './k9Sculpt';
+import { createContactShadowTexture, createSarVestTexture, createTacticalFabricTextureSet } from './textures';
 import { BreedSpec, K9BehaviorState } from './types';
 
-interface LegRig {
-  upper: THREE.Group;
-  lower: THREE.Group;
-  paw: THREE.Group;
+type FootId = 'fl' | 'fr' | 'bl' | 'br';
+const FEET: FootId[] = ['bl', 'fl', 'br', 'fr'];
+
+interface Foot {
+  id: FootId;
+  front: boolean;
+  side: number;
+  plant: THREE.Vector3; // world position while on the ground
+  lift: THREE.Vector3; // world position when it left the ground
+  now: THREE.Vector3; // current world position
+  swing: number; // 0 = planted, >0 = progress through the swing
+  offset: number; // touchdown time within the stride
+  curl: number;
+  stepT: number; // idle re-placement step
+  stepFrom: THREE.Vector3;
 }
 
-/**
- * Generates a continuous, organically sculpted canine torso BufferGeometry
- * transitioning smoothly from deep chest & brisket → ribcage → tucked flank → muscular croup.
- * Eliminates blocky capsule seams so light sweeps realistically across the dog's silhouette.
- */
-function buildSculptedCanineTorsoGeometry(length: number, bulk: number, height: number): THREE.BufferGeometry {
-  const rings = 18;
-  const segs = 20;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  for (let i = 0; i <= rings; i++) {
-    const t = i / rings; // 0 = rear croup, 1 = front chest/shoulders
-    const z = (t - 0.5) * length;
-
-    // Anatomical canine width & vertical depth envelopes
-    let rx = 0.12;
-    let ry = 0.13;
-    let yOff = 0;
-
-    if (t < 0.12) {
-      // Rounded rump cap
-      const u = t / 0.12;
-      rx = Math.sin(u * Math.PI * 0.5) * 0.126;
-      ry = Math.sin(u * Math.PI * 0.5) * 0.122;
-      yOff = 0.012;
-    } else if (t < 0.42) {
-      // Muscular pelvis & tucked athletic abdominal flank (wasp waist!)
-      const u = (t - 0.12) / 0.3;
-      rx = THREE.MathUtils.lerp(0.126, 0.104, Math.sin(u * Math.PI * 0.85));
-      ry = THREE.MathUtils.lerp(0.122, 0.118, u);
-      yOff = THREE.MathUtils.lerp(0.015, 0.032, Math.sin(u * Math.PI));
-    } else if (t < 0.84) {
-      // Deep sprung ribcage & broad shoulders
-      const u = (t - 0.42) / 0.42;
-      rx = THREE.MathUtils.lerp(0.112, 0.148, Math.sin(u * Math.PI * 0.72));
-      ry = THREE.MathUtils.lerp(0.12, 0.172, Math.sin(u * Math.PI * 0.78));
-      yOff = THREE.MathUtils.lerp(0.025, -0.022, u);
-    } else {
-      // Sculpted rounded brisket closing front
-      const u = (t - 0.84) / 0.16;
-      const cap = Math.cos(u * Math.PI * 0.5);
-      rx = 0.142 * cap;
-      ry = 0.162 * cap;
-      yOff = -0.018 + u * 0.025;
-    }
-
-    for (let j = 0; j <= segs; j++) {
-      const a = (j / segs) * Math.PI * 2;
-      // Slightly flatten top spine and broaden upper shoulders organically
-      const cosA = Math.cos(a);
-      const sinA = Math.sin(a);
-      const spineFlat = sinA > 0 ? 0.88 : 1.08;
-      const x = cosA * rx * bulk;
-      const y = sinA * ry * spineFlat * height + yOff * height;
-      positions.push(x, y, z);
-      uvs.push(j / segs, t);
-    }
-  }
-
-  for (let i = 0; i < rings; i++) {
-    for (let j = 0; j < segs; j++) {
-      const a = i * (segs + 1) + j;
-      const b = a + segs + 1;
-      const c = b + 1;
-      const d = a + 1;
-      indices.push(a, b, d);
-      indices.push(b, c, d);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+export interface K9Environment {
+  groundHeightAt?: (x: number, z: number) => number;
+  wetness?: number;
+  windX?: number;
+  windZ?: number;
 }
 
-/**
- * Generates a curved contoured canine paw with sculpted toes & dark pads.
- */
-function buildSculptedPaw(
-  scaleB: number,
-  scaleH: number,
-  mat: THREE.Material,
-  padMat: THREE.Material,
-  disposables: Array<{ dispose: () => void }>
-): THREE.Group {
-  const pg = new THREE.Group();
-  const baseGeo = new THREE.SphereGeometry(0.036 * scaleB, 8, 6);
-  const base = new THREE.Mesh(baseGeo, mat);
-  base.scale.set(1.05, 0.56, 1.32);
-  base.position.set(0, 0.01 * scaleH, 0.012);
-  base.castShadow = true;
-  pg.add(base);
-
-  const toeGeo = new THREE.SphereGeometry(0.013 * scaleB, 6, 5);
-  [-0.022, -0.008, 0.008, 0.022].forEach((tx, idx) => {
-    const t = new THREE.Mesh(toeGeo, padMat);
-    t.position.set(tx * scaleB, 0.004, idx === 1 || idx === 2 ? 0.046 * scaleB : 0.038 * scaleB);
-    t.scale.set(0.9, 0.65, 1.2);
-    pg.add(t);
-  });
-
-  disposables.push(baseGeo, toeGeo);
-  return pg;
+export interface K9QualityOptions {
+  detail: number;
+  shells: number;
 }
+
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _v4 = new THREE.Vector3();
+const _v5 = new THREE.Vector3();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
+const _q4 = new THREE.Quaternion();
+const _qs = new THREE.Quaternion();
+const _qc = new THREE.Quaternion();
+const _qe = new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0);
+const Y = new THREE.Vector3(0, 1, 0);
+const Z = new THREE.Vector3(0, 0, 1);
+const damp = THREE.MathUtils.damp;
+const clamp = THREE.MathUtils.clamp;
+const lerp = THREE.MathUtils.lerp;
+const fract = (x: number) => x - Math.floor(x);
+
+/** Stride timing by gait. Phase lags follow measured dog footfall sequences (Maes et al. 2008). */
+const GAIT_PHASES: Record<'walk' | 'trot' | 'gallop', Record<FootId, number>> = {
+  walk: { bl: 0, fl: 0.16, br: 0.5, fr: 0.66 },
+  trot: { bl: 0, fl: 0.5, br: 0.5, fr: 0 },
+  gallop: { bl: 0, br: 0.15, fr: 0.5, fl: 0.68 },
+};
 
 export class K9UnitModel {
   public readonly root: THREE.Group;
   public readonly cameraMount: THREE.Object3D;
   public readonly harnessLight: THREE.SpotLight;
-  private readonly harnessLightTarget: THREE.Object3D;
-  private readonly bodyGroup: THREE.Group;
-  private readonly neckPivot: THREE.Group;
-  private readonly headGroup: THREE.Group;
-  private readonly jawPivot: THREE.Group;
-  private readonly tongueMesh: THREE.Mesh;
-  private readonly tailPivot: THREE.Group;
-  private readonly earLeft: THREE.Group;
-  private readonly earRight: THREE.Group;
-  private readonly legs: { fl: LegRig; fr: LegRig; bl: LegRig; br: LegRig };
-  private readonly beaconMat: THREE.MeshStandardMaterial;
-  private readonly camLedMat: THREE.MeshStandardMaterial;
-  private readonly disposables: Array<{ dispose: () => void }> = [];
-  private gaitPhase = 0;
-  private barkAnim = 0;
-  private pantAnim = 0;
-  private currentState: K9BehaviorState = 'heel';
   public readonly breed: BreedSpec;
 
-  constructor(breed: BreedSpec, teamCode: string, anisotropy: number) {
+  private readonly rig: THREE.Group;
+  private readonly bones = {} as Record<BoneName, THREE.Bone>;
+  private readonly bind: Record<BoneName, THREE.Vector3>;
+  private readonly off = {} as Record<BoneName, THREE.Vector3>;
+  private readonly dog: SculptedDog;
+  private readonly furUniforms: FurUniforms;
+  private readonly beaconMat: THREE.MeshStandardMaterial;
+  private readonly camLedMat: THREE.MeshStandardMaterial;
+  private readonly tongue: THREE.Group;
+  private readonly tongueSegs: THREE.Object3D[] = [];
+  private readonly lids: THREE.Object3D[] = [];
+  private readonly contactShadow: THREE.Mesh;
+  private readonly bowl: THREE.Group;
+  private readonly toy: THREE.Mesh;
+  private readonly disposables: Array<{ dispose: () => void }> = [];
+
+  private feet: Record<FootId, Foot>;
+  private env: K9Environment = {};
+  private currentState: K9BehaviorState = 'heel';
+  private phase = 0;
+  private lastPos = new THREE.Vector3(1e9, 0, 0);
+  private lastYaw = 0;
+  private vel = new THREE.Vector3();
+  private speed = 0;
+  private yawRate = 0;
+  private accel = 0;
+  private gaitOff: Record<FootId, number> = { bl: 0, fl: 0.16, br: 0.5, fr: 0.66 };
+  private idleTime = 0;
+  private barkEnv = 0;
+  private barkPose = 0;
+  private pant = 0;
+  private blinkT = 2;
+  private sniff = 0;
+  private wSit = 0;
+  private wDown = 0;
+  private wDrink = 0;
+  private wPlay = 0;
+  private digW = 0;
+  private pelvisY = 0;
+  private pelvisPitch = 0;
+  private pelvisRoll = 0;
+  private neckE = 0;
+  private headP = 0;
+  private headY = 0;
+  private tailLift = 0;
+  private jawOpen = 0;
+  private earBack = 0;
+  private spineBend = 0;
+  private lookTarget: THREE.Vector3 | null = null;
+  private noseHigh = 0;
+
+  constructor(breed: BreedSpec, teamCode: string, anisotropy: number, quality: K9QualityOptions = { detail: 1, shells: 14 }) {
     this.breed = breed;
     this.root = new THREE.Group();
-    this.bodyGroup = new THREE.Group();
-    this.root.add(this.bodyGroup);
+    this.rig = new THREE.Group();
+    this.root.add(this.rig);
 
-    const h = breed.heightScale;
-    const l = breed.lengthScale;
-    const b = breed.bulkScale;
+    const dog = sculptDog(breed, quality.detail);
+    this.dog = dog;
+    this.bind = dog.spec.bind;
+    const b = breed.bulkScale, h = breed.heightScale, l = breed.lengthScale;
+    const hs = dog.spec.headScale;
 
-    const furTex = createBreedFurTexture(breed, anisotropy);
-    const furBump = createBreedFurBumpTexture(breed.id.length * 41 + breed.coatBase.charCodeAt(1), anisotropy);
+    // Skeleton (every bone is axis-aligned in the bind pose, so world rotation == deformation)
+    for (const n of BONE_NAMES) {
+      const bone = new THREE.Bone();
+      bone.name = n;
+      this.bones[n] = bone;
+      const p = boneParent(n);
+      this.off[n] = this.bind[n].clone();
+      if (p) {
+        this.off[n].sub(this.bind[p]);
+        this.bones[p].add(bone);
+      } else this.rig.add(bone);
+      bone.position.copy(this.off[n]);
+    }
+    this.root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(BONE_NAMES.map((n) => this.bones[n]));
+    this.disposables.push(skeleton);
+
+    // --- Skin + layered fur ---
+    this.furUniforms = {
+      uShells: { value: quality.shells },
+      uStrand: { value: getStrandTexture() },
+      uSway: { value: new THREE.Vector3() },
+      uWet: { value: 0 },
+    };
+    const skinMat = createFurMaterial(quality.shells, false, this.furUniforms);
+    const skin = new THREE.SkinnedMesh(dog.geometry, skinMat);
+    skin.castShadow = true;
+    skin.receiveShadow = true;
+    skin.frustumCulled = false;
+    this.rig.add(skin);
+    skin.bind(skeleton);
+
+    const shellGeo = new THREE.InstancedBufferGeometry();
+    shellGeo.index = dog.geometry.index;
+    for (const name of Object.keys(dog.geometry.attributes)) shellGeo.setAttribute(name, dog.geometry.attributes[name]);
+    shellGeo.instanceCount = quality.shells;
+    const furMat = createFurMaterial(quality.shells, true, this.furUniforms);
+    const fur = new THREE.SkinnedMesh(shellGeo, furMat);
+    fur.receiveShadow = true;
+    fur.castShadow = false;
+    fur.frustumCulled = false;
+    this.rig.add(fur);
+    fur.bind(skeleton);
+    this.disposables.push(skinMat, furMat);
+
+    // --- Small anatomical parts ---
+    const headO = this.bind.head;
+    const local = (bone: BoneName, v: THREE.Vector3) => v.clone().sub(this.bind[bone]);
+
+    const noseMat = new THREE.MeshPhysicalMaterial({ color: 0x0b0a0a, roughness: 0.55, clearcoat: 0.8, clearcoatRoughness: 0.3 });
+    if (breed.id === 'brittany' || breed.id === 'bloodhound') noseMat.color.setHex(0x2a1712);
+    const noseGeo = this.buildNose(hs * dog.morph.muzzleDepth ** 0.5);
+    const nose = new THREE.Mesh(noseGeo, noseMat);
+    nose.position.copy(local('head', dog.spec.nose));
+    nose.castShadow = true;
+    this.bones.head.add(nose);
+    this.disposables.push(noseMat, noseGeo);
+
+    // Eyes with real iris texture, wet cornea and moving eyelids
+    const eyeR = 0.0115 * hs;
+    const irisTex = this.buildIrisTexture(
+      breed.id === 'border_collie' ? '#3a2312' : breed.id === 'bloodhound' ? '#5a3c1a' : breed.id === 'brittany' ? '#64401a' : '#43260f'
+    );
+    const eyeGeo = new THREE.SphereGeometry(eyeR, 20, 16);
+    const ep = eyeGeo.attributes.position, eu = eyeGeo.attributes.uv;
+    for (let i = 0; i < ep.count; i++) {
+      const z = ep.getZ(i);
+      if (z < 0) eu.setXY(i, 0.01, 0.01);
+      else eu.setXY(i, 0.5 + (ep.getX(i) / eyeR) * 0.5, 0.5 + (ep.getY(i) / eyeR) * 0.5);
+    }
+    const eyeMat = new THREE.MeshPhysicalMaterial({ map: irisTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6 });
+    const lidGeo = new THREE.SphereGeometry(eyeR * 1.055, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const lidMat = new THREE.MeshStandardMaterial({ color: 0x14100e, roughness: 0.75, side: THREE.DoubleSide });
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group();
+      const e = dog.spec.eye;
+      g.position.set(s * Math.abs(e.x) - this.bind.head.x, e.y - headO.y, e.z - headO.z);
+      g.rotation.set(-0.06, s * 0.42, 0);
+      const ball = new THREE.Mesh(eyeGeo, eyeMat);
+      const up = new THREE.Group();
+      const lidU = new THREE.Mesh(lidGeo, lidMat);
+      up.add(lidU);
+      const lidL = new THREE.Mesh(lidGeo, lidMat);
+      lidL.rotation.x = Math.PI + 0.34;
+      up.rotation.x = -0.42;
+      g.add(ball, up, lidL);
+      this.lids.push(up);
+      this.bones.head.add(g);
+    }
+    this.disposables.push(irisTex, eyeGeo, eyeMat, lidGeo, lidMat);
+
+    // Mouth: teeth, gums and a segmented tongue
+    const mz = dog.spec.muzzle;
+    const jawO = this.bind.jaw;
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.35 });
+    const gumMat = new THREE.MeshStandardMaterial({ color: 0x3a1a1c, roughness: 0.5 });
+    const canineGeo = new THREE.ConeGeometry(0.0033 * hs, 0.0145 * hs, 7);
+    const incGeo = new THREE.ConeGeometry(0.0018 * hs, 0.0055 * hs, 5);
+    const molGeo = new THREE.ConeGeometry(0.0032 * hs, 0.0075 * hs, 5);
+    const gumGeo = new THREE.CapsuleGeometry(0.0105 * hs, mz * 0.62, 4, 10);
+    gumGeo.rotateX(Math.PI / 2);
+    const zTip = dog.spec.nose.z;
+    const lowGum = new THREE.Mesh(gumGeo, gumMat);
+    lowGum.scale.set(0.95, 0.4, 1);
+    lowGum.position.set(0, headO.y - 0.0125 * hs - jawO.y, zTip - 0.02 * hs - mz * 0.4 - jawO.z);
+    this.bones.jaw.add(lowGum);
+    for (const s of [-1, 1]) {
+      const uc = new THREE.Mesh(canineGeo, toothMat);
+      uc.rotation.x = Math.PI;
+      uc.position.set(s * 0.0108 * hs, headO.y - 0.0205 * hs - headO.y, zTip - 0.017 * hs - headO.z);
+      this.bones.head.add(uc);
+      const lc = new THREE.Mesh(canineGeo, toothMat);
+      lc.position.set(s * 0.0085 * hs, headO.y - 0.0085 * hs - jawO.y, zTip - 0.0245 * hs - jawO.z);
+      this.bones.jaw.add(lc);
+      for (let i = 0; i < 4; i++) {
+        const m = new THREE.Mesh(molGeo, toothMat);
+        m.position.set(s * (0.0098 + i * 0.0012) * hs, headO.y - 0.0098 * hs - jawO.y, zTip - (0.036 + i * 0.0105) * hs - jawO.z);
+        this.bones.jaw.add(m);
+      }
+      for (let i = 0; i < 3; i++) {
+        const m = new THREE.Mesh(incGeo, toothMat);
+        m.position.set(s * (0.0014 + i * 0.0024) * hs, headO.y - 0.011 * hs - jawO.y, zTip - 0.0195 * hs - jawO.z);
+        this.bones.jaw.add(m);
+      }
+    }
+    this.disposables.push(toothMat, gumMat, canineGeo, incGeo, molGeo, gumGeo);
+
+    const tongueMat = new THREE.MeshPhysicalMaterial({ color: 0xb9505c, roughness: 0.38, clearcoat: 0.55, clearcoatRoughness: 0.3 });
+    this.tongue = new THREE.Group();
+    this.tongue.position.set(0, headO.y - 0.0085 * hs - jawO.y, zTip - mz * 0.92 - jawO.z);
+    const segL = mz * 0.27;
+    let par: THREE.Object3D = this.tongue;
+    for (let i = 0; i < 5; i++) {
+      const sg = new THREE.Group();
+      sg.position.z = i === 0 ? 0 : segL;
+      const w = (i === 4 ? 0.0148 : i === 3 ? 0.015 : 0.0118) * hs;
+      const g = new THREE.SphereGeometry(1, 12, 8);
+      g.scale(w, 0.0031 * hs, segL * 0.78);
+      g.translate(0, 0, segL * 0.5);
+      const m = new THREE.Mesh(g, tongueMat);
+      sg.add(m);
+      par.add(sg);
+      par = sg;
+      this.tongueSegs.push(sg);
+      this.disposables.push(g);
+    }
+    this.bones.jaw.add(this.tongue);
+    this.disposables.push(tongueMat);
+
+    // Claws
+    const clawGeo = new THREE.ConeGeometry(0.0034, 0.0135, 6);
+    clawGeo.rotateX(Math.PI / 2 + 0.45);
+    const clawMat = new THREE.MeshStandardMaterial({ color: 0x191512, roughness: 0.45 });
+    for (const n of ['pawL', 'pawR', 'hpawL', 'hpawR'] as BoneName[]) {
+      const q = dog.morph.bone * (0.6 + 0.4 * b) * (n[0] === 'h' ? 0.93 : 1);
+      for (const [tx, tz] of [[-0.0215, 0.0445], [-0.0079, 0.0575], [0.0079, 0.0575], [0.0215, 0.0445]]) {
+        const c = new THREE.Mesh(clawGeo, clawMat);
+        c.position.set(tx * q, 0.0125 - this.bind[n].y, tz * q);
+        this.bones[n].add(c);
+      }
+    }
+    this.disposables.push(clawGeo, clawMat);
+
+    // --- Harness, fitted to this dog's own body surface ---
     const vestTex = createSarVestTexture(teamCode, breed.vestAccent, anisotropy);
     const strapSet = createTacticalFabricTextureSet(0x1b1e22, anisotropy, 0.14);
-    const shadowTex = createContactShadowTexture();
-    this.disposables.push(
-      furTex,
-      furBump,
-      vestTex,
-      strapSet.map,
-      strapSet.bumpMap,
-      strapSet.roughnessMap,
-      shadowTex
-    );
+    const vestMat = new THREE.MeshStandardMaterial({ map: vestTex, bumpMap: strapSet.bumpMap, bumpScale: 0.6, roughness: 0.82, side: THREE.DoubleSide });
+    const plainVest = new THREE.MeshStandardMaterial({ color: breed.vestAccent, bumpMap: strapSet.bumpMap, bumpScale: 0.6, roughness: 0.82, side: THREE.DoubleSide });
+    const strapMat = new THREE.MeshStandardMaterial({ map: strapSet.map, bumpMap: strapSet.bumpMap, bumpScale: 0.6, roughness: 0.86, side: THREE.DoubleSide });
+    const gunmetal = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.42, metalness: 0.7 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.28, metalness: 0.9 });
+    const reflective = new THREE.MeshStandardMaterial({ color: 0xc9ced3, roughness: 0.35, metalness: 0.35, side: THREE.DoubleSide });
+    this.disposables.push(vestTex, strapSet.map, strapSet.bumpMap, strapSet.roughnessMap, vestMat, plainVest, strapMat, gunmetal, steel, reflective);
 
-    // Soft ambient occlusion ground contact shadow
-    const shadowGeo = new THREE.PlaneGeometry(1.25 * b, 1.68 * l);
-    shadowGeo.rotateX(-Math.PI / 2);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.62,
-    });
-    const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    contactShadow.position.y = 0.026;
-    this.root.add(contactShadow);
-    this.disposables.push(shadowGeo, shadowMat);
+    const addBand = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+      const m = new THREE.SkinnedMesh(geo, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      this.rig.add(m);
+      m.bind(skeleton);
+      this.disposables.push(geo);
+    };
+    const axisY = 0.5 * h;
+    const ring = (z0: number, z1: number, a0: number, a1: number, nA: number, nW: number, offs: number) =>
+      this.fitBand(
+        (w) => new THREE.Vector3(0, axisY, lerp(z0, z1, w) * l),
+        () => new THREE.Vector3(1, 0, 0), () => Y, a0, a1, nA, nW, offs
+      );
+    addBand(ring(-0.075, 0.13, -1.12, 1.12, 34, 12, 0.0085), vestMat);
+    addBand(ring(-0.06, -0.03, -Math.PI, Math.PI, 56, 2, 0.0115), strapMat);
+    addBand(ring(0.02, 0.05, -Math.PI, Math.PI, 56, 2, 0.0115), strapMat);
+    addBand(ring(-0.0495, -0.0405, 0.5, 1.6, 14, 1, 0.0128), reflective);
+    addBand(ring(-0.0495, -0.0405, -1.6, -0.5, 14, 1, 0.0128), reflective);
+    // Y-front: from the withers down around the point of the sternum
+    const top = new THREE.Vector3(0, 0.6 * h, 0.105 * l), bot = new THREE.Vector3(0, 0.405 * h, 0.262 * l);
+    const vv = top.clone().sub(bot).normalize();
+    const nn = new THREE.Vector3().crossVectors(new THREE.Vector3(1, 0, 0), vv).normalize();
+    const mid = top.clone().lerp(bot, 0.5);
+    const yf = (w0: number, w1: number, a0: number, a1: number, nA: number, nW: number, offs: number) =>
+      this.fitBand((w) => mid.clone().addScaledVector(nn, lerp(w0, w1, w)), () => new THREE.Vector3(1, 0, 0), () => vv, a0, a1, nA, nW, offs, dog.sdf);
+    addBand(yf(-0.026, 0.026, 0.9, Math.PI * 2 - 0.9, 52, 5, 0.0105), plainVest);
+    addBand(yf(-0.011, 0.011, 0.35, Math.PI * 2 - 0.35, 56, 2, 0.0135), strapMat);
 
-    // Tactile fur PBR material with high-frequency hair-strand bump & directional grazing sheen
-    const furMat = new THREE.MeshPhysicalMaterial({
-      map: furTex,
-      bumpMap: furBump,
-      bumpScale: 0.028,
-      roughness: breed.coatRoughness,
-      metalness: 0.02,
-      sheen: 0.62,
-      sheenRoughness: 0.78,
-      sheenColor: new THREE.Color(breed.coatBase).lerp(new THREE.Color(0xffffff), 0.42),
-    });
-    const maskMat = new THREE.MeshPhysicalMaterial({
-      color: breed.coatMask,
-      bumpMap: furBump,
-      bumpScale: 0.024,
-      roughness: Math.min(0.96, breed.coatRoughness + 0.05),
-      metalness: 0.02,
-      sheen: 0.35,
-      sheenColor: new THREE.Color(breed.coatSecondary),
-    });
-    const secondaryMat = new THREE.MeshPhysicalMaterial({
-      color: breed.coatSecondary,
-      bumpMap: furBump,
-      bumpScale: 0.026,
-      roughness: breed.coatRoughness,
-      metalness: 0.02,
-      sheen: 0.5,
-      sheenColor: new THREE.Color(breed.coatBase),
-    });
-    const vestMat = new THREE.MeshStandardMaterial({
-      map: vestTex,
-      bumpMap: strapSet.bumpMap,
-      bumpScale: 0.025,
-      roughness: 0.72,
-      metalness: 0.06,
-    });
-    const harnessStrapMat = new THREE.MeshStandardMaterial({
-      map: strapSet.map,
-      bumpMap: strapSet.bumpMap,
-      bumpScale: 0.03,
-      roughness: 0.76,
-      metalness: 0.12,
-    });
-    const metalClipMat = new THREE.MeshStandardMaterial({
-      color: 0x9aa3ad,
-      roughness: 0.24,
-      metalness: 0.92,
-    });
-    const gunmetalMat = new THREE.MeshStandardMaterial({
-      color: 0x26292e,
-      roughness: 0.36,
-      metalness: 0.78,
-    });
-    const noseMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0f0f11,
-      roughness: 0.14,
-      metalness: 0.06,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.12,
-    });
-    const eyeMat = new THREE.MeshPhysicalMaterial({
-      color: breed.id === 'brittany' || breed.id === 'labrador' ? 0x452611 : 0x26150b,
-      roughness: 0.04,
-      metalness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-    });
-    const eyeGlintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const tongueMat = new THREE.MeshPhysicalMaterial({
-      color: 0xd15f70,
-      roughness: 0.28,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.25,
-    });
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x1a1817, roughness: 0.78 });
-    this.beaconMat = new THREE.MeshStandardMaterial({
-      color: 0xff5f00,
-      emissive: 0xff5500,
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
-    });
-    this.camLedMat = new THREE.MeshStandardMaterial({
-      color: 0x22c55e,
-      emissive: 0x16a34a,
-      emissiveIntensity: 0.65,
-      roughness: 0.2,
-    });
-    this.disposables.push(
-      furMat,
-      maskMat,
-      secondaryMat,
-      vestMat,
-      harnessStrapMat,
-      metalClipMat,
-      gunmetalMat,
-      noseMat,
-      eyeMat,
-      eyeGlintMat,
-      tongueMat,
-      padMat,
-      this.beaconMat,
-      this.camLedMat
-    );
-
-    const hipY = 0.56 * h;
-    this.bodyGroup.position.y = hipY;
-
-    // 1. Continuous organically lofted canine torso
-    const torsoGeo = buildSculptedCanineTorsoGeometry(0.84 * l, b, h);
-    const torso = new THREE.Mesh(torsoGeo, furMat);
-    torso.castShadow = true;
-    torso.receiveShadow = true;
-    this.bodyGroup.add(torso);
-
-    // Subtle saddle back blanket for GSD/Malinois realism
-    if (breed.coatPattern === 'saddle' || breed.coatPattern === 'malinois') {
-      const saddleGeo = new THREE.CylinderGeometry(0.145 * b, 0.132 * b, 0.38 * l, 14, 1, true, -1.1, 2.2);
-      saddleGeo.rotateX(Math.PI / 2);
-      const saddle = new THREE.Mesh(saddleGeo, breed.coatPattern === 'saddle' ? maskMat : secondaryMat);
-      saddle.position.set(0, 0.036 * h, -0.02 * l);
-      saddle.scale.set(1.0, 1.08, 1.0);
-      this.bodyGroup.add(saddle);
-      this.disposables.push(saddleGeo);
+    const surfTop = (z: number) => {
+      let y = axisY;
+      while (y < 0.8 * h && dog.sdf(0, y, z) < 0.0) y += 0.002;
+      return y;
+    };
+    const chestB = this.bones.chest;
+    const at = (o: THREE.Object3D, x: number, y: number, z: number) => {
+      o.position.set(x - this.bind.chest.x, y - this.bind.chest.y, z - this.bind.chest.z);
+      chestB.add(o);
+    };
+    const handleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, -0.045), new THREE.Vector3(0, 0.026, -0.03), new THREE.Vector3(0, 0.032, 0), new THREE.Vector3(0, 0.026, 0.03), new THREE.Vector3(0, 0, 0.045),
+    ]);
+    const handleGeo = new THREE.TubeGeometry(handleCurve, 16, 0.0062, 8);
+    const handle = new THREE.Mesh(handleGeo, strapMat);
+    handle.scale.x = 1.9;
+    handle.castShadow = true;
+    at(handle, 0, surfTop(-0.02 * l) + 0.008, -0.012 * l);
+    const dGeo = new THREE.TorusGeometry(0.013, 0.0022, 7, 16);
+    const dr = new THREE.Mesh(dGeo, steel);
+    dr.rotation.x = -1.2;
+    at(dr, 0, surfTop(-0.065 * l) + 0.013, -0.068 * l);
+    const buckleGeo = new THREE.BoxGeometry(0.0085, 0.033, 0.026);
+    for (const s of [-1, 1]) {
+      for (const bz of [-0.045, 0.035]) {
+        let x = 0.02;
+        while (x < 0.2 && dog.sdfTrunk(x, 0.425 * h, bz * l) < 0) x += 0.002;
+        const bk = new THREE.Mesh(buckleGeo, gunmetal);
+        bk.rotation.z = s * -0.1;
+        at(bk, s * (x + 0.0125), 0.425 * h, bz * l);
+      }
     }
-
-    // Defined muscular shoulder blades & hind thigh contours blending seamlessly
-    const shGeo = new THREE.SphereGeometry(0.105 * b, 12, 10);
-    const shL = new THREE.Mesh(shGeo, breed.coatPattern === 'brittany' ? secondaryMat : furMat);
-    shL.position.set(-0.088 * b, 0.042 * h, 0.2 * l);
-    shL.scale.set(0.62, 1.18, 0.92);
-    const shR = new THREE.Mesh(shGeo, breed.coatPattern === 'brittany' ? secondaryMat : furMat);
-    shR.position.set(0.088 * b, 0.042 * h, 0.2 * l);
-    shR.scale.set(0.62, 1.18, 0.92);
-    const thGeo = new THREE.SphereGeometry(0.118 * b, 12, 10);
-    const thL = new THREE.Mesh(thGeo, furMat);
-    thL.position.set(-0.092 * b, 0.022 * h, -0.22 * l);
-    thL.scale.set(0.68, 1.16, 1.05);
-    const thR = new THREE.Mesh(thGeo, furMat);
-    thR.position.set(0.092 * b, 0.022 * h, -0.22 * l);
-    thR.scale.set(0.68, 1.16, 1.05);
-    this.bodyGroup.add(shL, shR, thL, thR);
-    this.disposables.push(torsoGeo, shGeo, thGeo);
-
-    // 2. Contoured Tactical K9 MOLLE Plate-Carrier Vest & Harness
-    const vestGeo = new THREE.CylinderGeometry(0.165 * b, 0.148 * b, 0.36 * l, 18, 1, false, 0.46, Math.PI * 2 - 0.92);
-    vestGeo.rotateX(Math.PI / 2);
-    vestGeo.rotateZ(Math.PI);
-    const vest = new THREE.Mesh(vestGeo, vestMat);
-    vest.position.set(0, 0.044 * h, 0.04 * l);
-    vest.scale.set(1.03, 1.08, 1.0);
-    vest.castShadow = true;
-    this.bodyGroup.add(vest);
-
-    // Padded grab handle with side anchor plates
-    const handleGeo = new THREE.TorusGeometry(0.056 * b, 0.015, 8, 14, Math.PI);
-    handleGeo.rotateY(Math.PI / 2);
-    const handle = new THREE.Mesh(handleGeo, harnessStrapMat);
-    handle.position.set(0, 0.218 * b, 0.06 * l);
-    this.bodyGroup.add(handle);
-
-    // Ribbed MOLLE side pouches with polymer Cobra buckles
-    const pouchGeo = new THREE.BoxGeometry(0.052 * b, 0.118 * b, 0.175 * l);
-    const buckleGeo = new THREE.BoxGeometry(0.028, 0.036, 0.018);
-    [-1, 1].forEach((side) => {
-      const p = new THREE.Mesh(pouchGeo, harnessStrapMat);
-      p.position.set(side * 0.174 * b, 0.04 * h, 0.04 * l);
-      const bk = new THREE.Mesh(buckleGeo, gunmetalMat);
-      bk.position.set(side * 0.168 * b, 0.025 * h, 0.145 * l);
-      this.bodyGroup.add(p, bk);
-    });
-
-    // Dual girth webbing straps + steel V-ring carabiner
-    const strapGeo = new THREE.TorusGeometry(0.155 * b, 0.015, 8, 18);
-    const strap1 = new THREE.Mesh(strapGeo, harnessStrapMat);
-    strap1.position.set(0, 0.022 * h, 0.165 * l);
-    strap1.scale.set(0.99, 1.12, 1);
-    const strap2 = new THREE.Mesh(strapGeo, harnessStrapMat);
-    strap2.position.set(0, 0.028 * h, -0.065 * l);
-    strap2.scale.set(0.95, 1.04, 1);
-    const dRingGeo = new THREE.TorusGeometry(0.026, 0.0055, 8, 14);
-    const dRing = new THREE.Mesh(dRingGeo, metalClipMat);
-    dRing.position.set(0, 0.22 * b, 0.158 * l);
-    this.bodyGroup.add(strap1, strap2, dRing);
-
-    // Dorsal SAR strobe beacon
-    const beaconGeo = new THREE.CylinderGeometry(0.022, 0.028, 0.024, 12);
-    const beacon = new THREE.Mesh(beaconGeo, this.beaconMat);
-    beacon.position.set(0, 0.22 * b, -0.075 * l);
-    this.bodyGroup.add(beacon);
-
-    // Detailed Harness-Mounted Tactical Action Camera (K9-CAM) with bezel, lens optics & dual IR diodes
-    const camGroup = new THREE.Group();
-    camGroup.position.set(0, 0.236 * b, 0.19 * l);
-    const camBaseGeo = new THREE.BoxGeometry(0.095, 0.026, 0.082);
-    const camBase = new THREE.Mesh(camBaseGeo, gunmetalMat);
-    const camBodyGeo = new THREE.BoxGeometry(0.078, 0.052, 0.056);
-    const camBody = new THREE.Mesh(camBodyGeo, harnessStrapMat);
-    camBody.position.set(0, 0.035, 0.004);
-    const bezelGeo = new THREE.CylinderGeometry(0.02, 0.021, 0.024, 14);
-    bezelGeo.rotateX(Math.PI / 2);
-    const bezel = new THREE.Mesh(bezelGeo, gunmetalMat);
-    bezel.position.set(-0.01, 0.035, 0.034);
-    const lensGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.012, 14);
+    // K9-CAM: low-profile housing with glass lens, LED ring and status light
+    const camZ = 0.088 * l, camY = surfTop(camZ) + 0.011;
+    const cam = new THREE.Group();
+    const housing = new THREE.CapsuleGeometry(0.0135, 0.026, 5, 12);
+    housing.rotateX(Math.PI / 2);
+    const cbody = new THREE.Mesh(housing, gunmetal);
+    cbody.scale.set(1.25, 1, 1);
+    cbody.position.y = 0.015;
+    cbody.castShadow = true;
+    const lensGeo = new THREE.CylinderGeometry(0.0085, 0.0095, 0.007, 18);
     lensGeo.rotateX(Math.PI / 2);
-    const lens = new THREE.Mesh(lensGeo, noseMat);
-    lens.position.set(-0.01, 0.035, 0.044);
-    const camLedGeo = new THREE.BoxGeometry(0.013, 0.013, 0.008);
-    const camLed = new THREE.Mesh(camLedGeo, this.camLedMat);
-    camLed.position.set(0.024, 0.042, 0.033);
-    camGroup.add(camBase, camBody, bezel, lens, camLed);
-    this.bodyGroup.add(camGroup);
+    const lensMat = new THREE.MeshPhysicalMaterial({ color: 0x07090d, roughness: 0.08, clearcoat: 1 });
+    const lens = new THREE.Mesh(lensGeo, lensMat);
+    lens.position.set(0, 0.0155, 0.0275);
+    this.camLedMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.65 });
+    const ledGeo = new THREE.SphereGeometry(0.0022, 8, 6);
+    const led = new THREE.Mesh(ledGeo, this.camLedMat);
+    led.position.set(0.0105, 0.0225, 0.0205);
+    cam.add(cbody, lens, led);
+    at(cam, 0, camY, camZ);
+    this.beaconMat = new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff5500, emissiveIntensity: 0.9, roughness: 0.25 });
+    const beaconGeo = new THREE.CapsuleGeometry(0.0058, 0.012, 4, 10);
+    beaconGeo.rotateX(Math.PI / 2);
+    const beacon = new THREE.Mesh(beaconGeo, this.beaconMat);
+    at(beacon, 0, surfTop(0.05 * l) + 0.016, 0.046 * l);
+    this.disposables.push(handleGeo, dGeo, buckleGeo, housing, lensGeo, lensMat, ledGeo, this.camLedMat, this.beaconMat, beaconGeo);
 
     this.cameraMount = new THREE.Object3D();
-    this.cameraMount.position.set(0, 0.275 * b, 0.25 * l);
-    this.bodyGroup.add(this.cameraMount);
-
+    at(this.cameraMount, 0, camY + 0.055, camZ + 0.07);
     this.harnessLight = new THREE.SpotLight(0xfff3de, 0, 24, Math.PI / 3.0, 0.62, 1.35);
-    this.harnessLight.position.set(0, 0.285 * b, 0.26 * l);
-    this.harnessLightTarget = new THREE.Object3D();
-    this.harnessLightTarget.position.set(0, 0.08 * b, 6.8);
-    this.bodyGroup.add(this.harnessLight, this.harnessLightTarget);
-    this.harnessLight.target = this.harnessLightTarget;
+    at(this.harnessLight, 0, camY + 0.06, camZ + 0.08);
+    const lt = new THREE.Object3D();
+    at(lt, 0, camY - 0.35, camZ + 6.8);
+    this.harnessLight.target = lt;
 
-    this.disposables.push(
-      vestGeo,
-      handleGeo,
-      pouchGeo,
-      buckleGeo,
-      strapGeo,
-      dRingGeo,
-      beaconGeo,
-      camBaseGeo,
-      camBodyGeo,
-      bezelGeo,
-      lensGeo,
-      camLedGeo
-    );
+    // Soft contact shadow
+    const shadowTex = createContactShadowTexture();
+    const shadowGeo = new THREE.PlaneGeometry(0.44 * b, 0.95 * l);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.6 });
+    this.contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    this.contactShadow.position.y = 0.024;
+    this.root.add(this.contactShadow);
+    this.disposables.push(shadowTex, shadowGeo, shadowMat);
 
-    // 3. Sculpted Canine Neck, Skull, Stop, Cheeks, Tapered Muzzle, Flews, Eyes, Tongue & Ears
-    this.neckPivot = new THREE.Group();
-    this.neckPivot.position.set(0, 0.085 * h, 0.28 * l);
-    this.bodyGroup.add(this.neckPivot);
+    // Collapsible water bowl and reward tug (shown only when used)
+    this.bowl = new THREE.Group();
+    const bowlGeo = new THREE.CylinderGeometry(0.105, 0.075, 0.062, 26, 1, true);
+    const bowlMat = new THREE.MeshStandardMaterial({ color: breed.vestAccent, roughness: 0.6, side: THREE.DoubleSide });
+    const waterGeo = new THREE.CircleGeometry(0.096, 26);
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x4b6470, roughness: 0.05, transparent: true, opacity: 0.8 });
+    const bw = new THREE.Mesh(bowlGeo, bowlMat);
+    bw.position.y = 0.031;
+    bw.castShadow = true;
+    const wt = new THREE.Mesh(waterGeo, waterMat);
+    wt.position.y = 0.045;
+    this.bowl.add(bw, wt);
+    this.bowl.visible = false;
+    this.root.add(this.bowl);
+    const toyGeo = new THREE.CapsuleGeometry(0.0165, 0.15, 6, 12);
+    toyGeo.rotateZ(Math.PI / 2);
+    const toyMat = new THREE.MeshStandardMaterial({ map: strapSet.map, color: 0xffb27a, roughness: 0.9 });
+    this.toy = new THREE.Mesh(toyGeo, toyMat);
+    this.toy.position.set(0, headO.y - 0.011 * hs - jawO.y, zTip - 0.036 * hs - jawO.z);
+    this.toy.visible = false;
+    this.toy.castShadow = true;
+    this.bones.jaw.add(this.toy);
+    this.disposables.push(bowlGeo, bowlMat, waterGeo, waterMat, toyGeo, toyMat);
 
-    const neckGeo = new THREE.CylinderGeometry(0.08 * b, 0.125 * b, 0.28 * h, 14);
-    const neck = new THREE.Mesh(neckGeo, furMat);
-    neck.position.set(0, 0.11 * h, 0.075 * l);
-    neck.rotation.x = 0.56;
-    neck.castShadow = true;
-    this.neckPivot.add(neck);
+    const mk = (id: FootId): Foot => ({
+      id, front: id[0] === 'f', side: id[1] === 'l' ? -1 : 1,
+      plant: new THREE.Vector3(), lift: new THREE.Vector3(), now: new THREE.Vector3(), swing: 0, offset: 0, curl: 0, stepT: 0, stepFrom: new THREE.Vector3(),
+    });
+    this.feet = { fl: mk('fl'), fr: mk('fr'), bl: mk('bl'), br: mk('br') };
+    this.pelvisY = this.bind.pelvis.y;
+  }
 
-    // Tactical padded collar + GPS telemetry unit
-    const collarGeo = new THREE.TorusGeometry(0.098 * b, 0.016, 8, 16);
-    const collar = new THREE.Mesh(collarGeo, harnessStrapMat);
-    collar.position.set(0, 0.125 * h, 0.09 * l);
-    collar.rotation.x = Math.PI / 2 + 0.56;
-    const gpsGeo = new THREE.BoxGeometry(0.056, 0.036, 0.04);
-    const gpsBox = new THREE.Mesh(gpsGeo, vestMat);
-    gpsBox.position.set(0, 0.16 * h, 0.025 * l);
-    const gpsAntGeo = new THREE.CylinderGeometry(0.003, 0.004, 0.085, 6);
-    const gpsAnt = new THREE.Mesh(gpsAntGeo, gunmetalMat);
-    gpsAnt.position.set(0.018, 0.21 * h, 0.022 * l);
-    this.neckPivot.add(collar, gpsBox, gpsAnt);
-
-    this.headGroup = new THREE.Group();
-    this.headGroup.position.set(0, 0.225 * h, 0.135 * l);
-    this.neckPivot.add(this.headGroup);
-
-    const skullMat = breed.coatPattern === 'brittany' ? secondaryMat : furMat;
-    const skullGeo = new THREE.SphereGeometry(0.1 * b, 18, 14);
-    const skull = new THREE.Mesh(skullGeo, skullMat);
-    skull.scale.set(0.92, 0.88, 1.15);
-    skull.castShadow = true;
-    this.headGroup.add(skull);
-
-    // Cheek zygomatic fullness for realistic canine face
-    const cheekGeo = new THREE.SphereGeometry(0.052 * b, 10, 8);
-    const chL = new THREE.Mesh(cheekGeo, skullMat);
-    chL.position.set(-0.052 * b, -0.018 * b, 0.035 * b);
-    chL.scale.set(0.85, 0.8, 1.15);
-    const chR = new THREE.Mesh(cheekGeo, skullMat);
-    chR.position.set(0.052 * b, -0.018 * b, 0.035 * b);
-    chR.scale.set(0.85, 0.8, 1.15);
-    this.headGroup.add(chL, chR);
-
-    if (breed.coatPattern === 'brittany') {
-      const blazeGeo = new THREE.CapsuleGeometry(0.024 * b, 0.082 * b, 6, 8);
-      blazeGeo.rotateX(0.32);
-      const blaze = new THREE.Mesh(blazeGeo, furMat);
-      blaze.position.set(0, 0.038 * b, 0.082 * b);
-      this.headGroup.add(blaze);
-      this.disposables.push(blazeGeo);
+  /** Wraps a band of webbing or fabric around the sculpted body by ray-marching to its surface. */
+  private fitBand(
+    centre: (w: number) => THREE.Vector3,
+    side: () => THREE.Vector3,
+    up: () => THREE.Vector3,
+    a0: number, a1: number, nA: number, nW: number, offs: number, sdf = this.dog.sdfTrunk
+  ): THREE.BufferGeometry {
+    const pos: number[] = [], uv: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [];
+    const rows = nW + 3; // extra tucked rows close the edges against the coat
+    const s = side(), u = up();
+    for (let i = 0; i < rows; i++) {
+      const w = clamp((i - 1) / nW, 0, 1);
+      const off = i === 0 || i === rows - 1 ? 0.001 : offs;
+      const c = centre(w);
+      for (let j = 0; j <= nA; j++) {
+        const a = lerp(a0, a1, j / nA);
+        const d = s.clone().multiplyScalar(Math.sin(a)).addScaledVector(u, Math.cos(a));
+        let t = 0.02;
+        for (let k = 0; k < 40; k++) {
+          const p = c.clone().addScaledVector(d, t);
+          const dist = sdf(p.x, p.y, p.z);
+          if (dist > off - 0.0004) break;
+          t += Math.max(0.0008, (off - dist) * 0.8);
+          if (t > 0.26) break;
+        }
+        const edge = a1 - a0 < Math.PI * 1.99 && (j === 0 || j === nA) ? 0.007 : 0;
+        const p = c.clone().addScaledVector(d, t - edge);
+        pos.push(p.x, p.y, p.z);
+        uv.push(j / nA, w);
+        const sk = this.dog.weightsAt(p.x, p.y, p.z);
+        for (let q = 0; q < 4; q++) { si.push(sk.idx[q]); sw.push(sk.w[q]); }
+      }
     }
+    for (let i = 0; i < rows - 1; i++) for (let j = 0; j < nA; j++) {
+      const a = i * (nA + 1) + j, b = a + 1, c = a + nA + 1, d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
 
-    // Brow ridges
-    const browGeo = new THREE.SphereGeometry(0.036 * b, 10, 8);
-    const browL = new THREE.Mesh(browGeo, skullMat);
-    browL.position.set(-0.045 * b, 0.045 * b, 0.07 * b);
-    browL.scale.set(1.12, 0.72, 1.0);
-    const browR = new THREE.Mesh(browGeo, skullMat);
-    browR.position.set(0.045 * b, 0.045 * b, 0.07 * b);
-    browR.scale.set(1.12, 0.72, 1.0);
-    this.headGroup.add(browL, browR);
+  private buildNose(s: number): THREE.BufferGeometry {
+    const g = new THREE.SphereGeometry(1, 24, 18);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      // Broad top, narrow philtrum below, flat wet front with a central groove
+      const wide = y > -0.1 ? 1 : 1 + (y + 0.1) * 0.62;
+      x *= wide;
+      if (z > 0.55) z = 0.55 + (z - 0.55) * 0.5;
+      z -= Math.exp(-x * x * 90) * 0.1 * (z > 0 ? 1 : 0);
+      for (const sd of [-1, 1]) {
+        const dx = x - sd * 0.47, dy = y - 0.03;
+        z -= Math.exp(-(dx * dx * 26 + dy * dy * 20)) * 0.26 * (z > 0 ? 1 : 0);
+      }
+      p.setXYZ(i, x * 0.0162 * s, y * 0.0128 * s, z * 0.0125 * s);
+    }
+    g.computeVertexNormals();
+    return g;
+  }
 
-    // Tapered upper muzzle bridge + soft side whisker pads
-    const mLen = 0.136 * breed.muzzleLength;
-    const muzzleGeo = new THREE.CylinderGeometry(0.028 * b, 0.048 * b, mLen, 14);
-    muzzleGeo.rotateX(Math.PI / 2);
-    const muzzleMat =
-      breed.coatPattern === 'malinois' || breed.coatPattern === 'saddle' || breed.coatPattern === 'hound'
-        ? maskMat
-        : furMat;
-    const muzzle = new THREE.Mesh(muzzleGeo, muzzleMat);
-    muzzle.position.set(0, -0.013 * b, 0.076 * b + mLen * 0.42);
-    muzzle.scale.set(1.06, 0.88, 1.0);
-    muzzle.castShadow = true;
-    this.headGroup.add(muzzle);
+  private buildIrisTexture(color: string): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#1a1210';
+    x.fillRect(0, 0, 128, 128);
+    const g = x.createRadialGradient(64, 64, 18, 64, 64, 57);
+    g.addColorStop(0, '#2c1608');
+    g.addColorStop(0.35, color);
+    g.addColorStop(0.8, color);
+    g.addColorStop(1, '#0d0705');
+    x.fillStyle = g;
+    x.beginPath();
+    x.arc(64, 64, 57, 0, Math.PI * 2);
+    x.fill();
+    x.globalAlpha = 0.28;
+    for (let i = 0; i < 90; i++) {
+      const a = (i / 90) * Math.PI * 2;
+      x.strokeStyle = i % 3 ? '#1c0d04' : '#d59a55';
+      x.lineWidth = 1;
+      x.beginPath();
+      x.moveTo(64 + Math.cos(a) * 25, 64 + Math.sin(a) * 25);
+      x.lineTo(64 + Math.cos(a + 0.05) * (46 + (i % 5) * 1.6), 64 + Math.sin(a + 0.05) * (46 + (i % 5) * 1.6));
+      x.stroke();
+    }
+    x.globalAlpha = 1;
+    x.fillStyle = '#030202';
+    x.beginPath();
+    x.arc(64, 64, 25, 0, Math.PI * 2);
+    x.fill();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
 
-    // Wet sculpted nose leather with nostrils suggested by contour
-    const noseGeo = new THREE.SphereGeometry(0.024 * b, 12, 10);
-    const nose = new THREE.Mesh(noseGeo, noseMat);
-    nose.position.set(0, 0.002 * b, 0.078 * b + mLen * 0.92);
-    nose.scale.set(1.24, 0.9, 0.84);
-    this.headGroup.add(nose);
+  public setEnvironment(env: K9Environment): void {
+    this.env = env;
+  }
 
-    // Lower jaw & glistening panting tongue
-    this.jawPivot = new THREE.Group();
-    this.jawPivot.position.set(0, -0.036 * b, 0.05 * b);
-    const jawGeo = new THREE.CapsuleGeometry(0.022 * b, mLen * 0.65, 6, 8);
-    jawGeo.rotateX(Math.PI / 2);
-    const jaw = new THREE.Mesh(jawGeo, muzzleMat);
-    jaw.position.set(0, 0, mLen * 0.42);
-    jaw.scale.set(1.1, 0.56, 1);
-    const tongueGeo = new THREE.CapsuleGeometry(0.017 * b, mLen * 0.48, 5, 8);
-    tongueGeo.rotateX(Math.PI / 2 + 0.18);
-    this.tongueMesh = new THREE.Mesh(tongueGeo, tongueMat);
-    this.tongueMesh.position.set(0, 0.01, mLen * 0.56);
-    this.tongueMesh.scale.set(1.2, 0.36, 0.4);
-    this.jawPivot.add(jaw, this.tongueMesh);
-    this.headGroup.add(this.jawPivot);
+  /** Point (world space) the dog should look toward, or null to look where it is going. */
+  public setLookTarget(p: THREE.Vector3 | null): void {
+    this.lookTarget = p;
+  }
 
-    // Glossy eyes with specular glint
-    const eyeGeo = new THREE.SphereGeometry(0.0155 * b, 12, 10);
-    const glintGeo = new THREE.SphereGeometry(0.0045 * b, 6, 6);
-    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.048 * b, 0.027 * b, 0.081 * b);
-    const glintL = new THREE.Mesh(glintGeo, eyeGlintMat);
-    glintL.position.set(-0.051 * b, 0.033 * b, 0.094 * b);
-    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.048 * b, 0.027 * b, 0.081 * b);
-    const glintR = new THREE.Mesh(glintGeo, eyeGlintMat);
-    glintR.position.set(0.045 * b, 0.033 * b, 0.094 * b);
-    this.headGroup.add(eyeL, eyeR, glintL, glintR);
+  /** 0 = nose to the ground, 1 = nose high reading the wind. */
+  public setNoseHigh(v: number): void {
+    this.noseHigh = v;
+  }
 
-    // Ears
-    this.earLeft = new THREE.Group();
-    this.earRight = new THREE.Group();
-    if (breed.earStyle === 'erect') {
-      const earGeo = new THREE.ConeGeometry(0.038 * b, 0.13 * h, 8);
-      const eL = new THREE.Mesh(earGeo, maskMat);
-      eL.position.set(0, 0.058 * h, 0);
-      eL.scale.set(0.75, 1, 0.44);
-      const eR = new THREE.Mesh(earGeo, maskMat);
-      eR.position.set(0, 0.058 * h, 0);
-      eR.scale.set(0.75, 1, 0.44);
-      this.earLeft.add(eL);
-      this.earRight.add(eR);
-      this.earLeft.position.set(-0.058 * b, 0.068 * b, -0.01);
-      this.earRight.position.set(0.058 * b, 0.068 * b, -0.01);
-      this.earLeft.rotation.set(0.18, 0, 0.2);
-      this.earRight.rotation.set(0.18, 0, -0.2);
-      this.disposables.push(earGeo);
-    } else if (breed.earStyle === 'semi') {
-      const earGeo = new THREE.CapsuleGeometry(0.026 * b, 0.068 * h, 5, 8);
-      const eL = new THREE.Mesh(earGeo, maskMat);
-      eL.position.set(-0.012, 0.032, 0.01);
-      eL.rotation.z = 0.62;
-      eL.scale.set(0.85, 1, 0.42);
-      const eR = new THREE.Mesh(earGeo, maskMat);
-      eR.position.set(0.012, 0.032, 0.01);
-      eR.rotation.z = -0.62;
-      eR.scale.set(0.85, 1, 0.42);
-      this.earLeft.add(eL);
-      this.earRight.add(eR);
-      this.earLeft.position.set(-0.064 * b, 0.06 * b, -0.01);
-      this.earRight.position.set(0.064 * b, 0.06 * b, -0.01);
-      this.disposables.push(earGeo);
+  /** One bark: call together with the sound so mouth, chest and voice agree. */
+  public triggerBark(): void {
+    this.barkEnv = 1;
+  }
+
+  private groundAt(x: number, z: number): number {
+    return this.env.groundHeightAt ? this.env.groundHeightAt(x, z) : this.root.position.y;
+  }
+
+  private toWorld(v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const c = Math.cos(this.root.rotation.y), s = Math.sin(this.root.rotation.y);
+    return out.set(this.root.position.x + v.x * c + v.z * s, v.y + this.root.position.y, this.root.position.z - v.x * s + v.z * c);
+  }
+
+  private toRoot(v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const c = Math.cos(this.root.rotation.y), s = Math.sin(this.root.rotation.y);
+    const dx = v.x - this.root.position.x, dz = v.z - this.root.position.z;
+    return out.set(dx * c - dz * s, v.y - this.root.position.y, dx * s + dz * c);
+  }
+
+  /** Where each paw wants to stand for the current posture (root space, y = 0). */
+  private neutral(f: Foot, out: THREE.Vector3): THREE.Vector3 {
+    const n = (f.front ? (f.side < 0 ? 'pawL' : 'pawR') : f.side < 0 ? 'hpawL' : 'hpawR') as BoneName;
+    const p = this.bind[n];
+    const l = this.breed.lengthScale;
+    out.set(p.x, 0, p.z);
+    if (f.front) {
+      out.z = lerp(lerp(out.z, 0.115 * l, this.wSit), 0.345 * l, this.wDown);
+      out.x *= 1 + 0.12 * this.wDown + 0.25 * this.wPlay;
     } else {
-      const earLen = breed.id === 'bloodhound' ? 0.19 * h : 0.125 * h;
-      const earGeo = new THREE.CapsuleGeometry(0.028 * b, earLen, 6, 10);
-      const eL = new THREE.Mesh(earGeo, secondaryMat);
-      eL.position.set(-0.012, -earLen * 0.42, 0.01);
-      eL.rotation.z = 0.16;
-      eL.scale.set(0.55, 1, 1.15);
-      const eR = new THREE.Mesh(earGeo, secondaryMat);
-      eR.position.set(0.012, -earLen * 0.42, 0.01);
-      eR.rotation.z = -0.16;
-      eR.scale.set(0.55, 1, 1.15);
-      this.earLeft.add(eL);
-      this.earRight.add(eR);
-      this.earLeft.position.set(-0.075 * b, 0.042 * b, 0.01);
-      this.earRight.position.set(0.075 * b, 0.042 * b, 0.01);
-      this.disposables.push(earGeo);
+      out.z = lerp(lerp(out.z, -0.045 * l, this.wSit), -0.09 * l, this.wDown);
+      out.x *= 1 + 0.75 * this.wSit + 0.85 * this.wDown;
     }
-    this.headGroup.add(this.earLeft, this.earRight);
-    this.disposables.push(
-      neckGeo,
-      collarGeo,
-      gpsGeo,
-      gpsAntGeo,
-      skullGeo,
-      cheekGeo,
-      browGeo,
-      muzzleGeo,
-      noseGeo,
-      jawGeo,
-      tongueGeo,
-      eyeGeo,
-      glintGeo
-    );
+    return out;
+  }
 
-    // 4. Tail (supports docked Bretón bob tail)
-    this.tailPivot = new THREE.Group();
-    this.tailPivot.position.set(0, 0.075 * h, -0.37 * l);
-    const isBob = breed.tailStyle === 'bob';
-    const tailThickness = isBob
-      ? 0.032
-      : breed.tailStyle === 'bushy'
-      ? 0.046
-      : breed.tailStyle === 'otter'
-      ? 0.038
-      : 0.026;
-    const tailLen = isBob ? 0.095 * l : breed.tailStyle === 'hound' ? 0.44 * l : 0.36 * l;
-    const tailGeo = new THREE.CapsuleGeometry(tailThickness * b, tailLen, 8, 12);
-    tailGeo.rotateX(-Math.PI / 2 - (isBob ? 0.14 : 0.38));
-    const tailMesh = new THREE.Mesh(
-      tailGeo,
-      breed.coatPattern === 'tuxedo' || breed.coatPattern === 'brittany' ? secondaryMat : furMat
-    );
-    tailMesh.position.set(0, isBob ? 0.02 : 0.04, -tailLen * 0.48);
-    tailMesh.castShadow = true;
-    this.tailPivot.add(tailMesh);
-    this.bodyGroup.add(this.tailPivot);
-    this.disposables.push(tailGeo);
-
-    // 5. Four Articulated Multi-Segment Canine Legs with tapered muscle & sculpted paws/toes
-    const makeLeg = (x: number, z: number, isFront: boolean): LegRig => {
-      const upper = new THREE.Group();
-      upper.position.set(x, -0.042 * h, z);
-      const uLen = 0.275 * h;
-      const lLen = 0.27 * h;
-      const uRad = (isFront ? 0.046 : 0.058) * b;
-      const lRad = 0.032 * b;
-
-      const uGeo = new THREE.CylinderGeometry(uRad * 0.72, uRad * 1.08, uLen, 12);
-      const uMesh = new THREE.Mesh(uGeo, furMat);
-      uMesh.position.set(0, -uLen * 0.46, isFront ? 0 : -0.01);
-      uMesh.castShadow = true;
-      upper.add(uMesh);
-
-      const lower = new THREE.Group();
-      lower.position.set(0, -uLen * 0.9, isFront ? 0.012 : -0.032);
-      const lGeo = new THREE.CylinderGeometry(lRad * 0.85, lRad * 1.15, lLen, 10);
-      const lMesh = new THREE.Mesh(
-        lGeo,
-        breed.coatPattern === 'tuxedo' || breed.coatPattern === 'brittany' ? furMat : secondaryMat
-      );
-      lMesh.position.set(0, -lLen * 0.48, 0);
-      lMesh.castShadow = true;
-      lower.add(lMesh);
-
-      const pawMat = breed.coatPattern === 'tuxedo' || breed.coatPattern === 'brittany' ? furMat : maskMat;
-      const paw = buildSculptedPaw(b, h, pawMat, padMat, this.disposables);
-      paw.position.set(0, -lLen * 0.98, 0.01);
-      lower.add(paw);
-
-      upper.add(lower);
-      this.bodyGroup.add(upper);
-      this.disposables.push(uGeo, lGeo);
-      return { upper, lower, paw };
-    };
-
-    this.legs = {
-      fl: makeLeg(-0.114 * b, 0.215 * l, true),
-      fr: makeLeg(0.114 * b, 0.215 * l, true),
-      bl: makeLeg(-0.118 * b, -0.225 * l, false),
-      br: makeLeg(0.118 * b, -0.225 * l, false),
-    };
+  private resetFeet(): void {
+    for (const id of FEET) {
+      const f = this.feet[id];
+      this.toWorld(this.neutral(f, _v1), f.plant);
+      f.plant.y = this.groundAt(f.plant.x, f.plant.z);
+      f.now.copy(f.plant);
+      f.lift.copy(f.plant);
+      f.swing = 0;
+      f.stepT = 0;
+      f.curl = 0;
+    }
   }
 
   public updateAnimation(
-    dt: number,
-    speedMs: number,
-    state: K9BehaviorState,
-    heatStress: number,
-    scentStrength: number,
-    timeSec: number
+    dt: number, speedMs: number, state: K9BehaviorState, heatStress: number, scentStrength: number, timeSec: number
   ): void {
     this.currentState = state;
-    const h = this.breed.heightScale;
+    const h = this.breed.heightScale, l = this.breed.lengthScale;
+    const pos = this.root.position;
 
-    const strideFreq = speedMs > 3.2 ? 12.5 : speedMs > 1.2 ? 8.5 : speedMs > 0.15 ? 5.2 : 0;
-    this.gaitPhase += dt * strideFreq;
+    // Actual motion (not commanded speed) drives the legs, so paws never skate
+    if (Math.hypot(pos.x - this.lastPos.x, pos.z - this.lastPos.z) > 1.2) {
+      this.lastPos.copy(pos);
+      this.lastYaw = this.root.rotation.y;
+      this.vel.set(0, 0, 0);
+      this.speed = 0;
+      this.resetFeet();
+    }
+    const inv = 1 / Math.max(dt, 1e-3);
+    _v1.set((pos.x - this.lastPos.x) * inv, 0, (pos.z - this.lastPos.z) * inv);
+    const prevSpeed = this.speed;
+    const ease = 1 - Math.exp(-14 * dt);
+    this.vel.lerp(_v1, ease);
+    this.speed = Math.min(8, this.vel.length());
+    if (speedMs < 0.05) this.speed = Math.min(this.speed, 0.6);
+    this.accel = damp(this.accel, (this.speed - prevSpeed) * inv, 6, dt);
+    let dy = this.root.rotation.y - this.lastYaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.yawRate = damp(this.yawRate, clamp(dy * inv, -6, 6), 9, dt);
+    this.lastPos.copy(pos);
+    this.lastYaw = this.root.rotation.y;
+    const u = this.speed;
+    const moving = u > 0.16;
+    this.idleTime = moving ? 0 : this.idleTime + dt;
 
-    const amp = Math.min(0.62, speedMs * 0.18);
-    const sA = Math.sin(this.gaitPhase);
-    const sB = Math.sin(this.gaitPhase + Math.PI);
+    // --- Posture ---
+    const isDown = state === 'aftershock_down';
+    const sit = !moving && !isDown && (state === 'staying' || (state === 'heel' && this.idleTime > 2.2));
+    const drink = state === 'hydrating' && !moving;
+    const play = state === 'rewarded';
+    this.wSit = damp(this.wSit, sit ? 1 : 0, sit ? 3.4 : 6, dt);
+    this.wDown = damp(this.wDown, isDown ? 1 : 0, isDown ? 5 : 5, dt);
+    this.wDrink = damp(this.wDrink, drink ? 1 : 0, 4, dt);
+    this.wPlay = damp(this.wPlay, play ? 1 : 0, 5, dt);
+    const alert = state === 'alerting';
+    this.digW = damp(this.digW, alert && this.barkPose < 0.15 && fract(timeSec * 0.17) > 0.62 ? 1 : 0, 6, dt);
 
-    const isDown = state === 'aftershock_down' || state === 'hydrating';
-    const isTracking = state === 'scent_tracking';
-    const targetBodyY = isDown ? 0.28 * h : state === 'staying' ? 0.44 * h : isTracking ? 0.50 * h : 0.56 * h;
-    this.bodyGroup.position.y = THREE.MathUtils.damp(this.bodyGroup.position.y, targetBodyY, 7, dt);
+    // --- Gait timing from measured dog data: stride rate and ground contact vs. speed ---
+    const lnU = Math.log(Math.max(0.35, u / Math.sqrt(h)));
+    const freq = clamp(1.31 + 0.76 * lnU, 0.75, 3.1) / Math.sqrt(h);
+    const duty = clamp(0.65 - 0.21 * lnU, 0.27, 0.74);
+    const gait = u < 1.35 ? 'walk' : u < 3.5 ? 'trot' : 'gallop';
+    const target = GAIT_PHASES[gait];
+    for (const id of FEET) {
+      let d = target[id] - this.gaitOff[id];
+      d -= Math.round(d);
+      this.gaitOff[id] = fract(this.gaitOff[id] + d * (1 - Math.exp(-5 * dt)));
+    }
+    if (moving) this.phase = fract(this.phase + freq * dt);
+    const stanceT = duty / freq, swingT = (1 - duty) / freq;
+    const gallopW = clamp((u - 3.1) / 1.2, 0, 1);
 
-    if (state === 'alerting') {
-      this.barkAnim += dt * 11;
-      const bounce = Math.abs(Math.sin(this.barkAnim)) * 0.05;
-      this.bodyGroup.position.y += bounce;
-      this.bodyGroup.rotation.x = THREE.MathUtils.damp(this.bodyGroup.rotation.x, -0.14, 10, dt);
-      this.beaconMat.emissiveIntensity = 1.9 + Math.sin(timeSec * 8) * 0.8;
-    } else {
-      this.beaconMat.emissiveIntensity = state === 'scent_tracking' ? 1.35 : 0.7;
-      const bob = strideFreq > 0 ? Math.abs(Math.cos(this.gaitPhase)) * amp * 0.065 : Math.sin(timeSec * 2.1) * 0.006;
-      this.bodyGroup.position.y += bob;
-      this.bodyGroup.rotation.x = THREE.MathUtils.damp(this.bodyGroup.rotation.x, isTracking ? 0.08 : 0, 6, dt);
+    for (const id of FEET) {
+      const f = this.feet[id];
+      this.neutral(f, _v1);
+      if (!moving) {
+        // Standing: re-place a paw only when it is out of position, one at a time
+        this.toWorld(_v1, _v2);
+        _v2.y = this.groundAt(_v2.x, _v2.z);
+        if (f.swing > 0) { f.swing = 0; f.stepFrom.copy(f.now); f.stepT = 0.001; }
+        const others = FEET.some((o) => o !== id && this.feet[o].stepT > 0 && this.feet[o].front === f.front);
+        if (f.stepT === 0 && f.plant.distanceTo(_v2) > 0.055 && !others) { f.stepT = 0.001; f.stepFrom.copy(f.now); }
+        if (f.stepT > 0) {
+          f.stepT = Math.min(1, f.stepT + dt / 0.24);
+          const e = f.stepT * f.stepT * (3 - 2 * f.stepT);
+          f.now.lerpVectors(f.stepFrom, _v2, e);
+          f.now.y += Math.sin(f.stepT * Math.PI) * 0.05;
+          f.curl = Math.sin(f.stepT * Math.PI) * 0.7;
+          if (f.stepT >= 1) { f.stepT = 0; f.plant.copy(_v2); f.now.copy(_v2); }
+        } else { f.now.copy(f.plant); f.curl = damp(f.curl, 0, 12, dt); }
+        continue;
+      }
+      f.stepT = 0;
+      const p = fract(this.phase - this.gaitOff[id]);
+      if (p < duty) {
+        if (f.swing > 0 || f.plant.distanceTo(pos) > 1.4) {
+          f.plant.copy(f.now);
+          f.plant.y = this.groundAt(f.plant.x, f.plant.z);
+        }
+        f.swing = 0;
+        f.now.copy(f.plant);
+        f.curl = damp(f.curl, 0, 26, dt);
+      } else {
+        const s = (p - duty) / (1 - duty);
+        if (f.swing === 0) f.lift.copy(f.now);
+        f.swing = Math.max(0.001, s);
+        const remain = (1 - s) * swingT;
+        // Land ahead so the paw passes under its joint at mid-stance
+        const reach = remain + stanceT * (f.front ? 0.52 : 0.46);
+        this.toWorld(_v1, _v2);
+        _v2.addScaledVector(this.vel, reach);
+        _v2.y = this.groundAt(_v2.x, _v2.z);
+        const e = s < 0.5 ? 2 * s * s : 1 - Math.pow(-2 * s + 2, 2) / 2;
+        const liftH = (0.035 + 0.026 * Math.min(u, 4.5)) * h * (f.front ? 1.05 : 0.95);
+        f.now.lerpVectors(f.lift, _v2, e);
+        f.now.y += Math.sin(Math.min(1, s * 1.08) * Math.PI) * liftH;
+        f.curl = Math.sin(Math.pow(s, 0.75) * Math.PI) * clamp(0.5 + u * 0.24, 0.5, 1.35);
+      }
+    }
+    // Penetration behaviour: the dog scrapes at the source between barks
+    if (this.digW > 0.02 && !moving) {
+      const f = Math.sin(timeSec * 2.2) > 0 ? this.feet.fl : this.feet.fr;
+      const a = Math.sin(timeSec * 13);
+      const c = Math.cos(this.root.rotation.y), sn = Math.sin(this.root.rotation.y);
+      f.now.x += sn * (0.07 + a * 0.07) * this.digW;
+      f.now.z += c * (0.07 + a * 0.07) * this.digW;
+      f.now.y += (0.045 + 0.05 * Math.cos(timeSec * 13)) * this.digW;
+      f.curl = 0.5 * this.digW;
     }
 
-    if (isDown) {
-      this.legs.fl.upper.rotation.x = THREE.MathUtils.damp(this.legs.fl.upper.rotation.x, -1.25, 8, dt);
-      this.legs.fr.upper.rotation.x = THREE.MathUtils.damp(this.legs.fr.upper.rotation.x, -1.25, 8, dt);
-      this.legs.fl.lower.rotation.x = THREE.MathUtils.damp(this.legs.fl.lower.rotation.x, 1.35, 8, dt);
-      this.legs.fr.lower.rotation.x = THREE.MathUtils.damp(this.legs.fr.lower.rotation.x, 1.35, 8, dt);
-      this.legs.bl.upper.rotation.x = THREE.MathUtils.damp(this.legs.bl.upper.rotation.x, 1.15, 8, dt);
-      this.legs.br.upper.rotation.x = THREE.MathUtils.damp(this.legs.br.upper.rotation.x, 1.15, 8, dt);
-      this.legs.bl.lower.rotation.x = THREE.MathUtils.damp(this.legs.bl.lower.rotation.x, -1.25, 8, dt);
-      this.legs.br.lower.rotation.x = THREE.MathUtils.damp(this.legs.br.lower.rotation.x, -1.25, 8, dt);
-    } else if (state === 'alerting') {
-      const pawScrape = Math.max(0, Math.sin(timeSec * 9.5)) * 0.45;
-      this.legs.fl.upper.rotation.x = THREE.MathUtils.damp(this.legs.fl.upper.rotation.x, -0.35 - pawScrape, 12, dt);
-      this.legs.fr.upper.rotation.x = THREE.MathUtils.damp(this.legs.fr.upper.rotation.x, -0.1, 8, dt);
-      this.legs.fl.lower.rotation.x = THREE.MathUtils.damp(this.legs.fl.lower.rotation.x, 0.35 + pawScrape * 0.5, 12, dt);
-      this.legs.fr.lower.rotation.x = THREE.MathUtils.damp(this.legs.fr.lower.rotation.x, 0.1, 8, dt);
-      this.legs.bl.upper.rotation.x = THREE.MathUtils.damp(this.legs.bl.upper.rotation.x, 0.22, 8, dt);
-      this.legs.br.upper.rotation.x = THREE.MathUtils.damp(this.legs.br.upper.rotation.x, 0.22, 8, dt);
-      this.legs.bl.lower.rotation.x = THREE.MathUtils.damp(this.legs.bl.lower.rotation.x, -0.12, 8, dt);
-      this.legs.br.lower.rotation.x = THREE.MathUtils.damp(this.legs.br.lower.rotation.x, -0.12, 8, dt);
-    } else if (speedMs > 0.12) {
-      this.legs.fl.upper.rotation.x = sA * amp;
-      this.legs.br.upper.rotation.x = sA * amp;
-      this.legs.fr.upper.rotation.x = sB * amp;
-      this.legs.bl.upper.rotation.x = sB * amp;
-      this.legs.fl.lower.rotation.x = Math.max(0, -sA * amp * 0.7);
-      this.legs.fr.lower.rotation.x = Math.max(0, -sB * amp * 0.7);
-      this.legs.bl.lower.rotation.x = Math.min(0, sB * amp * 0.55);
-      this.legs.br.lower.rotation.x = Math.min(0, sA * amp * 0.55);
-    } else {
-      const rest = state === 'staying' ? 0.35 : 0;
-      this.legs.fl.upper.rotation.x = THREE.MathUtils.damp(this.legs.fl.upper.rotation.x, -rest * 0.4, 7, dt);
-      this.legs.fr.upper.rotation.x = THREE.MathUtils.damp(this.legs.fr.upper.rotation.x, -rest * 0.4, 7, dt);
-      this.legs.bl.upper.rotation.x = THREE.MathUtils.damp(this.legs.bl.upper.rotation.x, rest * 0.7, 7, dt);
-      this.legs.br.upper.rotation.x = THREE.MathUtils.damp(this.legs.br.upper.rotation.x, rest * 0.7, 7, dt);
-      this.legs.fl.lower.rotation.x = THREE.MathUtils.damp(this.legs.fl.lower.rotation.x, rest * 0.4, 7, dt);
-      this.legs.fr.lower.rotation.x = THREE.MathUtils.damp(this.legs.fr.lower.rotation.x, rest * 0.4, 7, dt);
-      this.legs.bl.lower.rotation.x = THREE.MathUtils.damp(this.legs.bl.lower.rotation.x, -rest * 0.6, 7, dt);
-      this.legs.br.lower.rotation.x = THREE.MathUtils.damp(this.legs.br.lower.rotation.x, -rest * 0.6, 7, dt);
+    // --- Trunk ---
+    const y0 = pos.y;
+    const fwdX = Math.sin(this.root.rotation.y), fwdZ = Math.cos(this.root.rotation.y);
+    const hF = this.groundAt(pos.x + fwdX * 0.14 * l, pos.z + fwdZ * 0.14 * l) - y0;
+    const hB = this.groundAt(pos.x - fwdX * 0.26 * l, pos.z - fwdZ * 0.26 * l) - y0;
+    const slope = Math.atan2(hF - hB, 0.4 * l);
+    const ph = this.phase * Math.PI * 2;
+    const walkW = moving ? 1 : 0;
+    const trotBob = Math.cos(ph * 2) * 0.011 * clamp(u / 2.4, 0, 1) * (1 - gallopW) * walkW;
+    const galBob = Math.sin(ph + 0.6) * 0.03 * gallopW;
+    const galPitch = Math.sin(ph - 0.5) * 0.115 * gallopW;
+    const breathe = Math.sin(this.pant * 0.5) * 0.0022;
+    this.barkEnv = Math.max(0, this.barkEnv - dt / 0.2);
+    const bk = this.barkEnv > 0 ? Math.sin((1 - this.barkEnv) * Math.PI) : 0;
+    this.barkPose = damp(this.barkPose, bk, 30, dt);
+
+    const standY = this.bind.pelvis.y * (1 - 0.018 * walkW - 0.05 * gallopW);
+    const trackCrouch = state === 'scent_tracking' ? 0.02 * h : 0;
+    let pY = lerp(standY + hB - trackCrouch, 0.162 * h + hB, this.wSit);
+    pY = lerp(pY, 0.152 * h + hB, this.wDown);
+    let pP = -slope + galPitch + clamp(-this.accel * 0.006, -0.06, 0.06);
+    pP = lerp(pP, -0.94 - slope, this.wSit);
+    pP = lerp(pP, -0.13 - slope, this.wDown);
+    pP += (this.digW * 0.1 + this.wDrink * 0.14) - this.barkPose * 0.055 + this.wPlay * (0.12 + Math.sin(timeSec * 9) * 0.05);
+    this.pelvisY = damp(this.pelvisY, pY, 11, dt);
+    this.pelvisPitch = damp(this.pelvisPitch, pP, gallopW > 0.3 ? 30 : 10, dt);
+    this.pelvisRoll = damp(this.pelvisRoll, clamp(-this.yawRate * u * 0.022, -0.22, 0.22) + Math.sin(ph) * 0.028 * walkW * (1 - gallopW), 9, dt);
+    this.spineBend = damp(this.spineBend, clamp(this.yawRate * 0.085, -0.3, 0.3), 7, dt);
+
+    const pelvis = this.bones.pelvis, spine = this.bones.spine, chest = this.bones.chest;
+    const sway = Math.sin(ph) * 0.0075 * walkW * (1 - gallopW);
+    pelvis.position.set(sway, this.pelvisY + trotBob + galBob + breathe, lerp(lerp(this.bind.pelvis.z, -0.145 * l, this.wSit), -0.2 * l, this.wDown) + this.barkPose * -0.012);
+    _qe.setFromEuler(new THREE.Euler(this.pelvisPitch, -this.spineBend * 0.5 + Math.sin(ph) * 0.03 * walkW * (1 - gallopW), this.pelvisRoll, 'YXZ'));
+    pelvis.quaternion.copy(_qe);
+    const flex = Math.sin(ph + 1.1) * 0.2 * gallopW;
+    _qs.setFromEuler(new THREE.Euler(lerp(flex, 0.12, this.wSit) - this.wDown * 0.03, this.spineBend * 0.7, 0));
+    spine.quaternion.copy(_qs);
+    _qc.setFromEuler(new THREE.Euler(lerp(flex * 0.7, 0.2, this.wSit) - this.barkPose * 0.05, this.spineBend * 0.7 - Math.sin(ph) * 0.03 * walkW * (1 - gallopW), -this.pelvisRoll * 0.4));
+    chest.quaternion.copy(_qc);
+
+    const spineQ = _q1.copy(pelvis.quaternion).multiply(spine.quaternion);
+    const spineP = _v3.copy(this.off.spine).applyQuaternion(pelvis.quaternion).add(pelvis.position);
+    const chestP = _v4.copy(this.off.chest).applyQuaternion(spineQ).add(spineP);
+    const chestQ = spineQ.clone().multiply(chest.quaternion);
+    const chestPitch = Math.atan2(-_v5.copy(Z).applyQuaternion(chestQ).y, Math.hypot(_v5.x, _v5.z));
+
+    // --- Limbs ---
+    for (const id of FEET) {
+      const f = this.feet[id];
+      this.toRoot(f.now, _v1);
+      const S = f.side < 0 ? 'L' : 'R';
+      if (f.front) this.solveFront(S, _v1, f, chestP, chestQ, slope);
+      else this.solveHind(S, _v1, f, pelvis.position, pelvis.quaternion, slope);
     }
 
-    let targetNeckPitch = 0.0;
-    let targetHeadYaw = 0.0;
-    let targetHeadPitch = 0.0;
-
-    if (isTracking) {
-      targetNeckPitch = 0.52;
-      targetHeadPitch = 0.16;
-      targetHeadYaw = Math.sin(timeSec * 5.2) * (0.28 + scentStrength * 0.18);
-    } else if (state === 'searching' || state === 'fan_searching') {
-      targetNeckPitch = state === 'fan_searching' ? 0.34 : 0.22;
-      targetHeadYaw = Math.sin(timeSec * (state === 'fan_searching' ? 4.4 : 2.6)) * (state === 'fan_searching' ? 0.44 : 0.34);
-    } else if (state === 'alerting') {
-      targetNeckPitch = -0.22;
-      targetHeadPitch = -0.15 + Math.sin(this.barkAnim) * 0.16;
+    // --- Neck and head: carriage by task, head stabilised in space ---
+    let neckE = 0.2, headP = 0.04, headY = 0;
+    const seek = timeSec * 1.0;
+    if (moving) { neckE = 0.28 + 0.24 * clamp(u / 4, 0, 1); headP = 0.06; }
+    if (state === 'searching' || state === 'fan_searching' || state === 'directed') {
+      // Air scenting: nose about level with the back, sampling side to side
+      neckE = lerp(0.72, 0.16, this.noseHigh);
+      headP = lerp(0.32, -0.16, this.noseHigh);
+      headY = Math.sin(seek * 1.7) * 0.26 + Math.sin(seek * 3.9 + 1) * 0.12;
+    } else if (state === 'scent_tracking') {
+      neckE = lerp(1.08, 0.2, this.noseHigh);
+      headP = lerp(0.62, -0.2, this.noseHigh);
+      headY = Math.sin(seek * 5.4) * (0.16 + (1 - scentStrength) * 0.24);
+    } else if (alert) {
+      neckE = 0.18 + this.digW * 0.8;
+      headP = 0.3 + this.digW * 0.3;
     } else if (state === 'false_interest') {
-      targetNeckPitch = 0.45;
-      targetHeadYaw = Math.sin(timeSec * 3.8) * 0.2;
-    } else if (state === 'hydrating') {
-      targetNeckPitch = 0.72;
-      targetHeadPitch = 0.25 + Math.sin(timeSec * 8) * 0.08;
-    } else if (state === 'aftershock_down') {
-      targetNeckPitch = 0.42;
-      targetHeadPitch = 0.22;
+      neckE = 1.1; headP = 0.72; headY = Math.sin(seek * 3.2) * 0.3;
+    } else if (isDown) { neckE = 0.42; headP = 0.1; }
+    else if (sit) { neckE = 0.02; headP = 0.0; headY = Math.sin(seek * 0.37) * 0.35 * (fract(seek * 0.06) > 0.4 ? 1 : 0.1); }
+    if (this.wDrink > 0.02) { neckE = lerp(neckE, 1.75, this.wDrink); headP = lerp(headP, 1.0 + Math.sin(timeSec * 17) * 0.05, this.wDrink); headY *= 1 - this.wDrink; }
+    if (play) { headY = Math.sin(timeSec * 13) * 0.42; neckE = 0.4 + Math.sin(timeSec * 6.5) * 0.12; headP = 0.15; }
+
+    // Look toward a point of interest (handler at heel, source while alerting)
+    if (this.lookTarget && this.wDrink < 0.5 && !play) {
+      this.toRoot(this.lookTarget, _v2);
+      _v2.sub(_v5.set(0, this.bind.head.y, 0.3 * l));
+      const yw = Math.atan2(_v2.x, _v2.z);
+      const pit = -Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z));
+      const w = alert ? 0.9 * (1 - this.digW) : sit || state === 'heel' ? (moving ? 0.35 : 0.85) : 0.5;
+      if (Math.abs(yw) < 2.3) {
+        headY = lerp(headY, clamp(yw, -1.35, 1.35), w);
+        headP = lerp(headP, clamp(pit, -0.75, 0.6), w);
+      }
+    }
+    // Sniffing: quick shallow nods while working scent
+    this.sniff += dt * 5.4 * Math.PI * 2;
+    const sn = (state === 'scent_tracking' || state === 'searching' || state === 'fan_searching' || state === 'false_interest') && heatStress < 72 ? Math.sin(this.sniff) * 0.014 : 0;
+    this.neckE = damp(this.neckE, neckE, 6, dt);
+    this.headP = damp(this.headP, headP, 7.5, dt);
+    this.headY = damp(this.headY, headY, 6.5, dt);
+
+    const nPitch = this.neckE - chestPitch * 0.82 - this.barkPose * 0.16 + (moving ? Math.cos(ph * (gait === 'trot' ? 2 : 1)) * 0.02 : 0);
+    const n1 = this.bones.neck1, n2 = this.bones.neck2, head = this.bones.head;
+    n1.quaternion.setFromEuler(new THREE.Euler(nPitch * 0.52, this.headY * 0.22 + this.spineBend * 0.35, 0, 'YXZ'));
+    n2.quaternion.setFromEuler(new THREE.Euler(nPitch * 0.48, this.headY * 0.26, 0, 'YXZ'));
+    const nq = _q2.copy(chestQ).multiply(n1.quaternion).multiply(n2.quaternion);
+    _q3.setFromEuler(new THREE.Euler(this.headP + sn - this.barkPose * 0.22, this.headY, Math.sin(seek * 0.5) * 0.02, 'YXZ'));
+    head.quaternion.copy(nq.invert()).multiply(_q3);
+
+    // --- Mouth, tongue, eyes, ears ---
+    const panting = clamp((heatStress - 28) / 45, 0, 1) * (alert || play || drink ? 0 : 1) * (state === 'scent_tracking' ? 0.15 : 1);
+    this.pant += dt * lerp(5, 27, panting);
+    const jawT = Math.max(this.barkPose * 0.6, panting * (0.2 + 0.055 * Math.sin(this.pant)), drink ? 0.1 + 0.06 * Math.sin(timeSec * 17) : 0, play ? 0.24 : 0);
+    this.jawOpen = damp(this.jawOpen, jawT, 32, dt);
+    this.bones.jaw.quaternion.setFromAxisAngle(X, this.jawOpen);
+    const out = Math.max(panting, drink ? 0.45 + 0.4 * Math.sin(timeSec * 17) : 0);
+    this.tongue.visible = this.jawOpen > 0.045 && !play;
+    this.tongue.position.z = this.dog.spec.nose.z - this.dog.spec.muzzle * lerp(1.0, 0.72, out) - this.bind.jaw.z;
+    for (let i = 0; i < this.tongueSegs.length; i++) {
+      this.tongueSegs[i].rotation.x = i < 2 ? -0.03 : out * (0.52 + 0.1 * Math.sin(this.pant - i * 0.5));
+      this.tongueSegs[i].scale.setScalar(i > 2 ? lerp(0.6, 1, out) : 1);
+    }
+    this.toy.visible = play;
+
+    this.blinkT -= dt;
+    if (this.blinkT < -0.14) this.blinkT = 1.6 + Math.random() * 3.6;
+    const blink = this.blinkT < 0 ? Math.sin((-this.blinkT / 0.14) * Math.PI) : 0;
+    const squint = this.barkPose * 0.3 + (isDown ? 0.18 : 0);
+    for (const lid of this.lids) lid.rotation.x = lerp(-0.36, 1.12, Math.min(1, Math.max(blink, squint)));
+
+    const earT = isDown ? 0.7 : alert ? -0.06 : state === 'scent_tracking' ? 0.1 : moving ? 0.16 + 0.26 * clamp(u / 5, 0, 1) : 0.02;
+    this.earBack = damp(this.earBack, earT, 7, dt);
+    const flop = this.breed.earStyle === 'floppy' ? 1 : 0;
+    const bounce = Math.sin(ph * 2 + 0.8) * (0.03 + flop * 0.13) * clamp(u / 2.5, 0, 1);
+    const tw = fract(timeSec * 0.23) < 0.03 ? 0.16 : 0;
+    this.bones.earL.quaternion.setFromEuler(new THREE.Euler(-this.earBack * (flop ? 0.3 : 1), -this.earBack * 0.6 + tw, (flop ? -1 : 1) * (this.earBack * 0.35 + bounce)));
+    this.bones.earR.quaternion.setFromEuler(new THREE.Euler(-this.earBack * (flop ? 0.3 : 1), this.earBack * 0.6, (flop ? 1 : -1) * (this.earBack * 0.35 + bounce)));
+
+    // --- Tail: reads the dog's mind for the handler ---
+    let tl = -0.05, wagA = 0.1, wagF = 3.4;
+    if (alert) { tl = -1.25; wagA = 0.34; wagF = 15; }
+    else if (state === 'scent_tracking') { tl = -0.95 - scentStrength * 0.4; wagA = 0.42 + scentStrength * 0.2; wagF = 17 + scentStrength * 8; }
+    else if (state === 'searching' || state === 'fan_searching' || state === 'directed') { tl = -0.62; wagA = 0.22; wagF = 9; }
+    else if (state === 'false_interest') { tl = -0.45; wagA = 0.16; wagF = 6; }
+    else if (play) { tl = -1.2; wagA = 0.6; wagF = 19; }
+    else if (isDown) { tl = 0.35; wagA = 0.02; wagF = 2; }
+    else if (moving) { tl = -0.4; wagA = 0.13; wagF = freq * 6.28; }
+    if (this.wSit > 0.5) { tl = -0.7; wagA = 0.12; wagF = 5; }
+    this.tailLift = damp(this.tailLift, tl, 5, dt);
+    for (let i = 0; i < 5; i++) {
+      const lift = this.tailLift * (i === 0 ? 0.62 : i === 1 ? 0.3 : 0.13) + (i === 0 ? this.wSit * -0.72 : this.wSit * -0.12);
+      const w = Math.sin(timeSec * wagF - i * 0.62) * wagA * (i === 0 ? 0.9 : 0.55) - this.yawRate * 0.035;
+      this.bones[`tail${i}` as BoneName].quaternion.setFromEuler(new THREE.Euler(-lift, w, 0, 'YXZ'));
     }
 
-    this.neckPivot.rotation.x = THREE.MathUtils.damp(this.neckPivot.rotation.x, targetNeckPitch, 7, dt);
-    this.headGroup.rotation.y = THREE.MathUtils.damp(this.headGroup.rotation.y, targetHeadYaw, 7, dt);
-    this.headGroup.rotation.x = THREE.MathUtils.damp(this.headGroup.rotation.x, targetHeadPitch, 8, dt);
+    this.beaconMat.emissiveIntensity = fract(timeSec * 1.1) < 0.12 ? 3.2 : 0.35;
 
-    this.pantAnim += dt * (heatStress > 60 ? 11 : 6);
-    let jawOpen = 0;
-    if (state === 'alerting') {
-      jawOpen = 0.12 + Math.abs(Math.sin(this.barkAnim)) * 0.48;
-    } else if (heatStress > 35 || state === 'hydrating') {
-      const pantAmp = Math.min(0.28, (heatStress - 30) / 220);
-      jawOpen = pantAmp * (0.55 + Math.sin(this.pantAnim) * 0.45);
+    // Coat: wind, wetness and motion lag
+    const c = Math.cos(this.root.rotation.y), s = Math.sin(this.root.rotation.y);
+    const wx = (this.env.windX ?? 0) - this.vel.x, wz = (this.env.windZ ?? 0) - this.vel.z;
+    const gust = 0.06 + 0.035 * Math.sin(timeSec * 3.1) + 0.02 * Math.sin(timeSec * 7.7);
+    this.furUniforms.uSway.value.set((wx * c - wz * s) * gust, trotBob * -12, (wx * s + wz * c) * gust).clampLength(0, 0.7);
+    this.furUniforms.uWet.value = damp(this.furUniforms.uWet.value, this.env.wetness ?? 0, 0.35, dt);
+
+    this.contactShadow.rotation.x = -slope;
+    this.contactShadow.position.y = 0.022 + (hF + hB) * 0.5;
+    this.bowl.visible = this.wDrink > 0.3;
+    if (this.bowl.visible) {
+      const bx = pos.x + fwdX * 0.42 * l, bz = pos.z + fwdZ * 0.42 * l;
+      this.bowl.position.set(0, this.groundAt(bx, bz) - y0 + 0.005, 0.42 * l);
     }
-    this.jawPivot.rotation.x = THREE.MathUtils.damp(this.jawPivot.rotation.x, jawOpen, 14, dt);
-    const tongueOut = Math.min(1, jawOpen * 3.1);
-    this.tongueMesh.visible = tongueOut > 0.06;
-    this.tongueMesh.scale.z = 0.28 + tongueOut * 0.95;
+  }
 
-    const tailWagFreq = state === 'alerting' ? 14 : isTracking ? 9.5 : state === 'searching' || state === 'fan_searching' ? 6.2 : 2.2;
-    const tailWagAmp = state === 'aftershock_down' ? 0.05 : state === 'alerting' ? 0.55 : isTracking ? 0.42 : 0.24;
-    const tailLift = state === 'alerting' ? 0.65 : isTracking ? 0.35 : state === 'aftershock_down' ? -0.5 : 0.12;
-    this.tailPivot.rotation.y = Math.sin(timeSec * tailWagFreq) * tailWagAmp;
-    this.tailPivot.rotation.x = THREE.MathUtils.damp(this.tailPivot.rotation.x, tailLift, 6, dt);
+  /** Two-bone limb solve in the plane of motion; `bend` picks elbow-back or stifle-forward. */
+  private twoBone(
+    a: THREE.Vector3, target: THREE.Vector3, v1: THREE.Vector3, v2: THREE.Vector3, bend: number, fwd: THREE.Vector3, q1: THREE.Quaternion, q2: THREE.Quaternion
+  ): void {
+    const L1 = v1.length(), L2 = v2.length();
+    const d = target.clone().sub(a);
+    let D = d.length();
+    const maxD = (L1 + L2) * 0.998;
+    if (D > maxD) { d.multiplyScalar(maxD / D); D = maxD; }
+    const minD = Math.abs(L1 - L2) * 1.05 + 0.01;
+    if (D < minD) { d.multiplyScalar(minD / Math.max(D, 1e-4)); D = minD; }
+    const e1 = d.clone().divideScalar(D);
+    const e2 = fwd.clone().addScaledVector(e1, -fwd.dot(e1)).normalize();
+    const x = (D * D + L1 * L1 - L2 * L2) / (2 * D);
+    const y = Math.sqrt(Math.max(0, L1 * L1 - x * x));
+    const k = e1.clone().multiplyScalar(x).addScaledVector(e2, y * bend);
+    q1.setFromUnitVectors(v1.clone().divideScalar(L1), k.clone().normalize());
+    q2.setFromUnitVectors(v2.clone().divideScalar(L2), d.sub(k).normalize());
+  }
 
-    if (this.breed.earStyle !== 'floppy') {
-      const earBase = state === 'aftershock_down' ? 0.42 : state === 'alerting' ? -0.1 : 0.14;
-      this.earLeft.rotation.x = THREE.MathUtils.damp(this.earLeft.rotation.x, earBase, 8, dt);
-      this.earRight.rotation.x = THREE.MathUtils.damp(this.earRight.rotation.x, earBase, 8, dt);
-    }
+  private solveFront(S: 'L' | 'R', foot: THREE.Vector3, f: Foot, chestP: THREE.Vector3, chestQ: THREE.Quaternion, slope: number): void {
+    const B = this.bones, O = this.off;
+    const scap = B[`scap${S}` as BoneName], hum = B[`hum${S}` as BoneName], rad = B[`rad${S}` as BoneName], met = B[`meta${S}` as BoneName], paw = B[`paw${S}` as BoneName];
+    const scapP = O[`scap${S}` as BoneName].clone().applyQuaternion(chestQ).add(chestP);
+    const reach = Math.atan2(foot.z - scapP.z, Math.max(0.05, scapP.y - foot.y));
+    const bindReach = Math.atan2(this.bind[`paw${S}` as BoneName].z - this.bind[`scap${S}` as BoneName].z, this.bind[`scap${S}` as BoneName].y);
+    // Shoulder blade glides with the stride
+    const sq = _q4.copy(chestQ).multiply(new THREE.Quaternion().setFromAxisAngle(X, clamp(-(reach - bindReach) * 0.34, -0.42, 0.42)));
+    const humP = O[`hum${S}` as BoneName].clone().applyQuaternion(sq).add(scapP);
+    const mcp = foot.clone();
+    mcp.y += this.bind[`paw${S}` as BoneName].y;
+    const planted = 1 - Math.min(1, f.curl * 1.4);
+    // Pastern angle: slopes under load, folds back while the paw swings through
+    const lean = clamp((reach - bindReach) * -0.42 * planted, -0.35, 0.5) + f.curl * 0.95 - this.wDown * 1.25;
+    const mq = new THREE.Quaternion().setFromAxisAngle(X, lean);
+    const car = mcp.clone().sub(O[`paw${S}` as BoneName].clone().applyQuaternion(mq));
+    const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+    this.twoBone(humP, car, O[`rad${S}` as BoneName], O[`meta${S}` as BoneName], -1, Z, q1, q2);
+    scap.quaternion.copy(chestQ).invert().multiply(sq);
+    hum.quaternion.copy(sq).invert().multiply(q1);
+    rad.quaternion.copy(q1).invert().multiply(q2);
+    met.quaternion.copy(q2).invert().multiply(mq);
+    const pq = new THREE.Quaternion().setFromAxisAngle(X, -slope * planted + f.curl * 1.25);
+    paw.quaternion.copy(mq).invert().multiply(pq);
+  }
+
+  private solveHind(S: 'L' | 'R', foot: THREE.Vector3, f: Foot, pelvisP: THREE.Vector3, pelvisQ: THREE.Quaternion, slope: number): void {
+    const B = this.bones, O = this.off;
+    const fem = B[`fem${S}` as BoneName], tib = B[`tib${S}` as BoneName], mt = B[`mt${S}` as BoneName], paw = B[`hpaw${S}` as BoneName];
+    const hipP = O[`fem${S}` as BoneName].clone().applyQuaternion(pelvisQ).add(pelvisP);
+    const mtp = foot.clone();
+    mtp.y += this.bind[`hpaw${S}` as BoneName].y;
+    const reach = Math.atan2(foot.z - hipP.z, Math.max(0.05, hipP.y - foot.y));
+    const bindReach = Math.atan2(this.bind[`hpaw${S}` as BoneName].z - this.bind[`fem${S}` as BoneName].z, this.bind[`fem${S}` as BoneName].y);
+    const planted = 1 - Math.min(1, f.curl * 1.4);
+    let lean = clamp(-(reach - bindReach) * 0.62, -0.45, 0.75) * (0.4 + 0.6 * planted) + f.curl * 0.55;
+    lean = lerp(lean, -1.12, this.wSit);
+    lean = lerp(lean, -1.42, this.wDown);
+    const mq = new THREE.Quaternion().setFromAxisAngle(X, lean);
+    const hock = mtp.clone().sub(O[`hpaw${S}` as BoneName].clone().applyQuaternion(mq));
+    const fwd = new THREE.Vector3((S === 'L' ? -1 : 1) * (0.12 + 0.5 * Math.max(this.wSit, this.wDown)), 0.15, 1).normalize();
+    const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+    this.twoBone(hipP, hock, O[`tib${S}` as BoneName], O[`mt${S}` as BoneName], 1, fwd, q1, q2);
+    fem.quaternion.copy(pelvisQ).invert().multiply(q1);
+    tib.quaternion.copy(q1).invert().multiply(q2);
+    mt.quaternion.copy(q2).invert().multiply(mq);
+    const pq = new THREE.Quaternion().setFromAxisAngle(X, -slope * planted + f.curl * 1.0);
+    paw.quaternion.copy(mq).invert().multiply(pq);
   }
 
   public setHarnessCamActive(active: boolean, irBoost = false): void {
@@ -819,8 +985,6 @@ export class K9UnitModel {
   }
 
   public dispose(): void {
-    for (const d of this.disposables) {
-      d.dispose();
-    }
+    for (const d of this.disposables) d.dispose();
   }
 }

@@ -3,7 +3,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SARAudioEngine } from './audio';
 import { BREEDS, getDeploymentZones, SCENARIOS, UI_TEXT, USAR_TEAMS, WEATHER_ORDER, WEATHERS } from './data';
 import { HandlerFirstPersonRig } from './handlerView';
-import { K9UnitModel } from './k9Model';
+import { K9Brain } from './k9Brain';
+import { K9QualityOptions, K9UnitModel } from './k9Model';
+import { ScentField, ScentSource } from './scent';
 import { drawInsaragMarkingCanvas } from './textures';
 import {
   BreedId,
@@ -51,6 +53,16 @@ function angleDiffDeg(a: number, b: number): number {
   return d;
 }
 
+/** Phones and tablets get lighter fur, shadows and resolution than desktops. */
+function detectHandheld(): boolean {
+  try {
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    return coarse || (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) < 820);
+  } catch {
+    return false;
+  }
+}
+
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onMissionComplete: (debrief: MissionDebrief) => void;
@@ -61,6 +73,12 @@ export class SARGameEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: EngineCallbacks;
   private readonly isSoftwareGl: boolean;
+  private readonly isHandheld: boolean;
+  private readonly k9Quality: K9QualityOptions;
+  private readonly maxPixelRatio: number;
+  private pixelRatio = 1;
+  private slowFrames = 0;
+  private fastFrames = 0;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -155,10 +173,18 @@ export class SARGameEngine {
   private k9BarkBurstTimer = 0;
   private k9InVoid = false;
   private k9VoidNotified = false;
-  private k9SearchArcAngle = 0;
-  private fanAnchorPos = new THREE.Vector3(0, 0, 21);
-  private fanAnchorYaw = 0;
-  private fanPhase = 0;
+  private readonly brain = new K9Brain();
+  private readonly scentField = new ScentField();
+  private scentSources: ScentSource[] = [];
+  private accessPoints: Array<Array<[number, number]>> = [];
+  private k9ReactTimer = 0;
+  private k9PinpointTimer = 0;
+  private k9RewardTimer = 0;
+  private k9BarksInBout = 0;
+  private k9NoseHigh = 0;
+  private castYaw = 0;
+  private heelYaw = 0;
+  private heelSettled = false;
   private k9HydrateTimer = 0;
   private victimTapTimer = 3.5;
 
@@ -202,6 +228,14 @@ export class SARGameEngine {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareGl();
+    this.isHandheld = detectHandheld();
+    this.k9Quality = this.isSoftwareGl
+      ? { detail: 0.7, shells: 5 }
+      : this.isHandheld
+        ? { detail: 0.82, shells: 9 }
+        : { detail: 1, shells: 16 };
+    this.maxPixelRatio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, this.isHandheld ? 1.6 : 2);
+    this.pixelRatio = this.maxPixelRatio;
     this.audio = new SARAudioEngine();
 
     this.renderer = new THREE.WebGLRenderer({
@@ -211,9 +245,9 @@ export class SARGameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -556,7 +590,8 @@ export class SARGameEngine {
     }
     const scenario = SCENARIOS[this.scenarioId];
     const breed = BREEDS[this.breedId];
-    this.k9 = new K9UnitModel(breed, scenario.teamCode, this.maxAnisotropy);
+    this.k9 = new K9UnitModel(breed, scenario.teamCode, this.maxAnisotropy, this.k9Quality);
+    this.k9.setHarnessCamActive(this.cameraMode === 'k9_cam', this.k9CamIr);
     this.scene.add(this.k9.root);
     this.placeK9OnGround(this.k9Pos.x, this.k9Pos.z);
   }
@@ -595,6 +630,22 @@ export class SARGameEngine {
 
     this.windFromDeg = scenario.windBaseDeg;
     this.windSpeedMs = scenario.windBaseSpeed;
+    this.castYaw = zone.yaw;
+    this.heelYaw = zone.yaw;
+    this.heelSettled = false;
+    this.k9ReactTimer = 0;
+    this.k9PinpointTimer = 0;
+    this.k9RewardTimer = 0;
+    this.k9Speed = 0;
+    this.brain.reset();
+    if (this.world) {
+      this.scentSources = this.world.victimNodes.map((n) => ({
+        x: n.spec.position[0], z: n.spec.position[2], strength: n.spec.isLive ? 1 : 0.5, active: true,
+      }));
+      this.accessPoints = this.world.victimNodes.map((n) => this.findAccessPoints(n.spec.position[0], n.spec.position[2]));
+      const [wx, wz] = this.windVector();
+      this.scentField.reset(this.scentSources, wx, wz);
+    }
     this.missionElapsed = 0;
     this.falseAlerts = 0;
     this.completionSent = false;
@@ -616,6 +667,12 @@ export class SARGameEngine {
       markInsarag: false,
       hydrate: false,
     };
+  }
+
+  /** Air velocity (m/s) in world axes; the compass gives where the wind comes FROM. */
+  private windVector(): [number, number] {
+    const toward = THREE.MathUtils.degToRad(this.windFromDeg + 180);
+    return [Math.sin(toward) * this.windSpeedMs, -Math.cos(toward) * this.windSpeedMs];
   }
 
   private placeK9OnGround(x: number, z: number): void {
@@ -837,9 +894,25 @@ export class SARGameEngine {
     this.handlerRig.triggerRadio();
     const txt = UI_TEXT[this.language];
 
+    // Obedience and distance set how fast the dog answers a new order
+    const breedStats = BREEDS[this.breedId].stats;
+    const dogDist = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
+    if (cmd !== 'confirm' && cmd !== 'bark') {
+      this.k9ReactTimer = 0.18 + (100 - breedStats.obedience) * 0.012 + Math.min(0.5, dogDist * 0.02);
+    }
+    // Once the dog is committed to scent the handler stays quiet and lets it work
+    if ((cmd === 'bark' || cmd === 'search' || cmd === 'fan_search') && this.k9State === 'scent_tracking') {
+      this.k9Drive = Math.max(20, this.k9Drive - 4);
+      this.showRadio(txt.msgLetHimWork, 'warning', 3.4);
+      this.emitHud();
+      return;
+    }
+
     if (cmd === 'search') {
       this.k9Command = 'search';
       this.k9State = 'searching';
+      this.castYaw = this.playerYaw;
+      this.brain.newCast();
       this.k9ActiveVictim = null;
       this.k9HydrateTimer = 0;
       this.handlerRig.triggerGesture('cast');
@@ -851,9 +924,8 @@ export class SARGameEngine {
       this.k9State = 'fan_searching';
       this.k9ActiveVictim = null;
       this.k9HydrateTimer = 0;
-      this.fanAnchorPos.copy(this.playerPos);
-      this.fanAnchorYaw = this.playerYaw;
-      this.fanPhase = 0;
+      this.castYaw = this.playerYaw;
+      this.brain.newCast();
       this.handlerRig.triggerGesture('fan');
       this.audio.playWhistleCommand('double');
       this.showRadio(txt.msgFanSearch, 'neutral', 3.6);
@@ -890,6 +962,7 @@ export class SARGameEngine {
     } else if (cmd === 'recall') {
       this.k9Command = 'recall';
       this.k9State = 'heel';
+      this.heelSettled = false;
       this.k9ActiveVictim = null;
       this.k9HydrateTimer = 0;
       this.handlerRig.triggerGesture('recall');
@@ -904,11 +977,12 @@ export class SARGameEngine {
       this.showRadio(txt.msgStay, 'neutral', 2.8);
     } else if (cmd === 'bark') {
       this.trainingSteps.barkOrConfirm = true;
-      this.k9BarkBurstTimer = 1.1;
+      this.k9BarkBurstTimer = 0.7;
       const dist = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
-      this.audio.playDogBark(dist, true);
+      this.audio.playDogBark(dist, false);
+      this.k9.triggerBark();
       const scent = this.evaluateScentAt(this.k9Pos.x, this.k9Pos.z);
-      if (scent.victim && scent.victim.spec.isLive && scent.strength > 0.35) {
+      if (scent.victim && scent.victim.spec.isLive && scent.strength > 0.6) {
         this.k9ActiveVictim = scent.victim;
         this.k9State = 'alerting';
         scent.victim.beaconLight.visible = true;
@@ -936,9 +1010,12 @@ export class SARGameEngine {
 
   public tryMarkNearbyVoid(): void {
     if (this.phase !== 'playing' || !this.world) return;
-    const node = this.findNearestVictimNode(7.0, (v) => !v.marked);
-    if (!node) return;
     const txt = UI_TEXT[this.language];
+    const node = this.findNearestVictimNode(7.0, (v) => !v.marked && this.isLocated(v));
+    if (!node) {
+      this.showRadio(txt.msgNothingToMark, 'neutral', 3.0);
+      return;
+    }
 
     node.marked = true;
     this.trainingSteps.markInsarag = true;
@@ -971,6 +1048,11 @@ export class SARGameEngine {
     this.emitHud();
   }
 
+  /** A void is only marked once the dog has indicated it or the handler has assessed it. */
+  private isLocated(v: VictimWorldNode): boolean {
+    return v.confirmed || v.dismissed || (v.beaconLight.visible && v.spec.isLive);
+  }
+
   private handleConfirmAction(): void {
     if (!this.world) return;
     const txt = UI_TEXT[this.language];
@@ -978,6 +1060,12 @@ export class SARGameEngine {
     // Prefer the node the dog is actively alerting/inspecting, or nearest within 6.5m
     const node = this.k9ActiveVictim ?? this.findNearestVictimNode(6.5, (v) => !v.confirmed && !v.dismissed);
     if (!node) return;
+    // The handler has to reach the dog to verify the alert; it cannot be called from across the site
+    const reach = Math.hypot(node.spec.position[0] - this.playerPos.x, node.spec.position[2] - this.playerPos.z);
+    if (reach > 9) {
+      this.showRadio(`${txt.msgGoToDog} (${Math.round(reach)} m)`, 'warning', 3.2);
+      return;
+    }
 
     if (node.spec.isLive) {
       if (!node.confirmed) {
@@ -991,9 +1079,10 @@ export class SARGameEngine {
         this.k9Bond = Math.min(100, this.k9Bond + 6);
         this.audio.playRadioConfirm(true);
         this.showRadio(txt.msgConfirmed, 'success', 4.0);
-        // Dog returns briefly to ready search after reward
+        // The find is paid at the source with the dog's toy, then it returns to the handler
         if (this.k9Command !== 'stay') {
-          this.k9State = 'heel';
+          this.k9State = 'rewarded';
+          this.k9RewardTimer = 4.2;
           this.k9Command = 'recall';
           this.k9ActiveVictim = null;
         }
@@ -1014,6 +1103,8 @@ export class SARGameEngine {
       }
       this.k9ActiveVictim = null;
       this.k9State = 'searching';
+      this.k9Command = 'search';
+      this.brain.newCast();
     }
   }
 
@@ -1086,7 +1177,7 @@ export class SARGameEngine {
       const welfareScore = Math.round(
         THREE.MathUtils.clamp((this.k9Stamina * 0.4 + (100 - this.k9HeatStress) * 0.4 + this.k9Bond * 0.2), 20, 100)
       );
-      const timeBonus = Math.max(0, 100 - Math.max(0, this.missionElapsed - 110) * 0.35);
+      const timeBonus = Math.max(0, 100 - Math.max(0, this.missionElapsed - 210) * 0.35);
       const falsePenalty = this.falseAlerts * 12;
       const aftershockBonus =
         this.aftershocksTotal > 0 ? (this.aftershocksSafe / this.aftershocksTotal) * 15 : 15;
@@ -1122,53 +1213,62 @@ export class SARGameEngine {
     this.radioMsg = { text, tone, timer: duration };
   }
 
-  /**
-   * Computes realistic downwind scent intensity at world point (x, z)
-   * factoring in live wind direction, weather, and dog breed olfactory range.
-   */
+  /** How keenly this dog smells right now: breed, weather, heat (a panting dog cannot sniff) and fatigue. */
+  private noseGain(): number {
+    const stats = BREEDS[this.breedId].stats;
+    const heat = THREE.MathUtils.smoothstep(this.k9HeatStress, 55, 100) * 0.45;
+    const tired = THREE.MathUtils.smoothstep(100 - this.k9Stamina, 60, 95) * 0.25;
+    return (0.72 + stats.scentRange * 0.0045) * WEATHERS[this.weatherId].scentRangeFactor * (1 - heat) * (1 - tired);
+  }
+
+  /** Scent carried by the live plume to a point, and which void it comes from. */
   private evaluateScentAt(x: number, z: number): { strength: number; victim: VictimWorldNode | null } {
     if (!this.world) return { strength: 0, victim: null };
-    const weather = WEATHERS[this.weatherId];
-    const breed = BREEDS[this.breedId];
-    const rangeBase = (10.5 + (breed.stats.scentRange / 100) * 11.5) * weather.scentRangeFactor;
+    this.world.victimNodes.forEach((n, i) => {
+      if (this.scentSources[i]) this.scentSources[i].active = !(n.confirmed || n.dismissed);
+    });
+    const hit = this.scentField.sample(x, z, this.scentSources);
+    return {
+      strength: Math.min(1, hit.value * this.noseGain()),
+      victim: hit.source >= 0 && hit.value > 0.02 ? this.world.victimNodes[hit.source] : null,
+    };
+  }
 
-    // Wind blows TOWARD vector
-    const towardRad = THREE.MathUtils.degToRad(this.windFromDeg + 180);
-    const wx = Math.sin(towardRad);
-    const wz = -Math.cos(towardRad);
-
-    let bestStrength = 0;
-    let bestNode: VictimWorldNode | null = null;
-
-    for (const node of this.world.victimNodes) {
-      if (node.confirmed || node.dismissed) continue;
-      const dx = x - node.spec.position[0];
-      const dz = z - node.spec.position[2];
-      const dist = Math.hypot(dx, dz);
-      const effectiveRange = node.spec.isLive ? rangeBase : rangeBase * 0.48;
-      if (dist > effectiveRange) continue;
-
-      if (dist < 2.2) {
-        const s = node.spec.isLive ? 1.0 : 0.65;
-        if (s > bestStrength) {
-          bestStrength = s;
-          bestNode = node;
-        }
-        continue;
-      }
-
-      // Check alignment downwind of victim
-      const inv = 1 / dist;
-      const dot = (dx * inv) * wx + (dz * inv) * wz; // 1 = directly downwind
-      const coneBoost = THREE.MathUtils.smoothstep(dot, -0.35, 0.92);
-      const distFalloff = 1 - dist / effectiveRange;
-      const s = distFalloff * (0.28 + 0.72 * coneBoost) * (node.spec.isLive ? 1.0 : 0.62);
-      if (s > bestStrength) {
-        bestStrength = s;
-        bestNode = node;
+  /** Free ground closest to a buried victim: where scent escapes and where a dog can stand to alert. */
+  private findAccessPoints(vx: number, vz: number): Array<[number, number]> {
+    if (!this.isBlockedForDog(vx, vz)) return [[vx, vz]];
+    const maxR = SCENARIOS[this.scenarioId].playRadius - 2;
+    const pts: Array<[number, number, number]> = [];
+    let rMin = Infinity;
+    for (let r = 0.5; r < 8 && r < rMin + 0.8; r += 0.25) {
+      for (let k = 0; k < 32; k++) {
+        const a = (k / 32) * Math.PI * 2;
+        const x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r;
+        if (Math.hypot(x, z) > maxR || this.isBlockedForDog(x, z)) continue;
+        rMin = Math.min(rMin, r);
+        pts.push([x, z, r]);
       }
     }
-    return { strength: Math.min(1, bestStrength), victim: bestNode };
+    return pts.length ? pts.map(([x, z]) => [x, z]) : [[vx, vz]];
+  }
+
+  private nearestAccess(idx: number, x: number, z: number): [number, number] {
+    let best = this.accessPoints[idx]?.[0] ?? [x, z];
+    let bd = Infinity;
+    for (const p of this.accessPoints[idx] ?? []) {
+      const d = Math.hypot(p[0] - x, p[1] - z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  private isBlockedForDog(x: number, z: number): boolean {
+    if (!this.world) return false;
+    for (const c of this.world.colliders) {
+      if (c.humanOnly) continue;
+      if (x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5) return true;
+    }
+    return false;
   }
 
   private resolveCollisions(pos: THREE.Vector3, radius: number, isDog = false): void {
@@ -1367,7 +1467,7 @@ export class SARGameEngine {
     // Live ambient temp & thermal stress
     const tempC = scenario.ambientTempC + weather.tempDeltaC;
     const heatFactor = Math.max(0.2, (tempC - 8) / 22) * (1.28 - breed.stats.heatTolerance / 140);
-    const workRate = this.k9State === 'searching' || this.k9State === 'directed' || this.k9State === 'scent_tracking' ? 1.0 : 0.18;
+    const workRate = this.k9State === 'searching' || this.k9State === 'fan_searching' || this.k9State === 'directed' || this.k9State === 'scent_tracking' ? 1.0 : 0.18;
 
     if (this.k9State === 'hydrating') {
       this.k9HydrateTimer -= dt;
@@ -1389,141 +1489,206 @@ export class SARGameEngine {
       );
     }
 
-    // Evaluate scent plume at dog's nose
-    const scent = this.evaluateScentAt(this.k9Pos.x, this.k9Pos.z);
-    this.k9ScentStrength = scent.strength;
+    // The plume drifts with the live wind; the dog smells only what reaches its nose
+    const [windX, windZ] = this.windVector();
+    this.scentField.update(dt, this.scentSources, windX, windZ);
+    const noseX = this.k9Pos.x + Math.sin(this.k9Yaw) * 0.45;
+    const noseZ = this.k9Pos.z + Math.cos(this.k9Yaw) * 0.45;
+    const scent = this.evaluateScentAt(noseX, noseZ);
+    this.k9ScentStrength = THREE.MathUtils.damp(this.k9ScentStrength, scent.strength, 5, dt);
 
-    const dogMoveMax = (2.9 + (breed.stats.speed / 100) * 2.7) * (this.k9Stamina < 25 ? 0.65 : 1.0);
-    let desiredX = this.k9Pos.x;
-    let desiredZ = this.k9Pos.z;
-    let moveNow = false;
-    let speedGoal = dogMoveMax;
+    // Working pace: a search dog trots; it gallops only when sent or recalled over open ground
+    const agility = breed.stats.agility / 100;
+    const slopeHere = Math.abs(
+      this.world.groundHeightAt(noseX, noseZ) - this.world.groundHeightAt(this.k9Pos.x, this.k9Pos.z)
+    ) / 0.45;
+    const footing = 1 - Math.min(0.45, slopeHere * (1.15 - agility));
+    const tired = this.k9Stamina < 25 ? 0.65 : this.k9HeatStress > 80 ? 0.75 : 1;
+    const trot = (2.2 + (breed.stats.speed / 100) * 1.35) * footing * tired;
+    const gallop = (3.4 + (breed.stats.speed / 100) * 2.6) * footing * tired;
 
-    if (this.k9State === 'staying' || this.k9State === 'aftershock_down' || this.k9State === 'hydrating') {
-      moveNow = false;
-    } else if (this.k9Command === 'recall') {
-      // Heel slightly to left-front of handler
-      const sin = Math.sin(this.playerYaw);
-      const cos = Math.cos(this.playerYaw);
-      desiredX = this.playerPos.x - cos * 1.45 - sin * 1.1;
-      desiredZ = this.playerPos.z + sin * 1.45 - cos * 1.1;
-      const d = Math.hypot(desiredX - this.k9Pos.x, desiredZ - this.k9Pos.z);
-      if (d > 0.45) {
-        moveNow = true;
-        speedGoal = d > 4 ? dogMoveMax : Math.min(dogMoveMax, Math.max(1.2, d * 1.8));
+    let heading = this.k9Yaw;
+    let speedGoal = 0;
+    let turnRate = 5.2;
+    let noseHigh = 0.4;
+    let look: THREE.Vector3 | null = null;
+    this.k9ReactTimer = Math.max(0, this.k9ReactTimer - dt);
+    const brainIn = {
+      dt, x: this.k9Pos.x, z: this.k9Pos.z, yaw: this.k9Yaw,
+      handlerX: this.playerPos.x, handlerZ: this.playerPos.z, castYaw: this.castYaw,
+      windX, windZ, maxRadius: scenario.playRadius,
+      range: this.k9Command === 'fan_search' ? 16 : 13,
+      gain: this.noseGain(), threshold: 0.17,
+      blocked: (x: number, z: number) => this.isBlockedForDog(x, z),
+    };
+    const beginTracking = (): void => {
+      this.k9ActiveVictim = scent.victim;
+      this.k9State = 'scent_tracking';
+      this.k9PinpointTimer = 0;
+      this.brain.beginTrack();
+    };
+    const eyeY = this.playerPos.y + (this.crouching ? 1.0 : 1.6);
+
+    if (this.k9State === 'rewarded') {
+      this.k9RewardTimer -= dt;
+      look = _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+      heading = Math.atan2(this.playerPos.x - this.k9Pos.x, this.playerPos.z - this.k9Pos.z);
+      if (this.k9RewardTimer <= 0) {
+        this.k9State = 'heel';
+        this.heelSettled = false;
       }
-    } else if (this.k9Command === 'direct' && this.k9State === 'directed') {
-      desiredX = this.k9Target.x;
-      desiredZ = this.k9Target.z;
-      const d = Math.hypot(desiredX - this.k9Pos.x, desiredZ - this.k9Pos.z);
-      if (scent.victim && scent.strength > 0.45) {
-        this.k9State = 'scent_tracking';
-        this.k9ActiveVictim = scent.victim;
-      } else if (d > 1.2) {
-        moveNow = true;
+    } else if (this.k9State === 'staying' || this.k9State === 'aftershock_down' || this.k9State === 'hydrating') {
+      look = this.k9State === 'hydrating' ? null : _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+    } else if (this.k9ReactTimer > 0) {
+      // Hears the order: checks in with the handler, then goes
+      look = _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+      speedGoal = this.k9Speed * 0.5;
+    } else if (this.k9Command === 'recall') {
+      // Close position at the handler's left. It follows the handler's path, not every glance
+      const yawGap = Math.atan2(Math.sin(this.playerYaw - this.heelYaw), Math.cos(this.playerYaw - this.heelYaw));
+      if (this.moveSpeed > 0.4 || Math.abs(yawGap) > 1.2) this.heelYaw += yawGap * Math.min(1, dt * 2.6);
+      const sin = Math.sin(this.heelYaw);
+      const cos = Math.cos(this.heelYaw);
+      const hx = this.playerPos.x - cos * 1.2 - sin * 1.15;
+      const hz = this.playerPos.z + sin * 1.2 - cos * 1.15;
+      const d = Math.hypot(hx - this.k9Pos.x, hz - this.k9Pos.z);
+      if (d < 0.28) this.heelSettled = true;
+      else if (d > 0.85) this.heelSettled = false;
+      if (!this.heelSettled) {
+        heading = Math.atan2(hx - this.k9Pos.x, hz - this.k9Pos.z);
+        speedGoal = d > 6 ? gallop : d > 2 ? Math.max(trot, this.moveSpeed * 1.1) : Math.min(trot, Math.max(0.75, d * 1.5 + this.moveSpeed * 0.75));
+        turnRate = 6.5;
       } else {
+        heading = this.heelYaw + Math.PI;
+        turnRate = 3;
+      }
+      if (this.moveSpeed < 0.3) look = _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+    } else if (this.k9Command === 'direct' && this.k9State === 'directed') {
+      const d = Math.hypot(this.k9Target.x - this.k9Pos.x, this.k9Target.z - this.k9Pos.z);
+      heading = Math.atan2(this.k9Target.x - this.k9Pos.x, this.k9Target.z - this.k9Pos.z);
+      speedGoal = d > 5 ? gallop : trot;
+      if (scent.victim && scent.strength > 0.3) beginTracking();
+      else if (d < 1.2) {
         this.k9Command = 'search';
         this.k9State = 'searching';
+        this.castYaw = this.playerYaw;
+        this.brain.newCast();
       }
     } else if (this.k9State === 'alerting' && this.k9ActiveVictim) {
-      // Circle/hold right at victim void and bark!
+      // Focused bark alert: stays at the source and keeps barking until the handler arrives
       const vPos = this.k9ActiveVictim.spec.position;
-      this.k9Yaw = Math.atan2(vPos[0] - this.k9Pos.x, vPos[2] - this.k9Pos.z);
+      heading = Math.atan2(vPos[0] - this.k9Pos.x, vPos[2] - this.k9Pos.z);
+      look = _vecC.set(vPos[0], this.k9Pos.y + 0.25, vPos[2]);
       this.k9BarkTimer -= dt;
       if (this.k9BarkTimer <= 0) {
-        this.k9BarkTimer = 1.45;
         const distToPlayer = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
         this.audio.playDogBark(distToPlayer, true);
+        this.k9.triggerBark();
+        this.k9BarksInBout += 1;
+        const boutOver = this.k9BarksInBout >= 4 + Math.floor(Math.random() * 3);
+        this.k9BarkTimer = boutOver ? 1.3 + Math.random() * 0.8 : 0.42 + Math.random() * 0.14;
+        if (boutOver) this.k9BarksInBout = 0;
       }
     } else if (this.k9State === 'false_interest' && this.k9ActiveVictim) {
-      // Brief unsure sniffing — does NOT emit sustained bark!
+      // Residual scent: sniffs, finds no live person, never commits to a sustained bark
       const vPos = this.k9ActiveVictim.spec.position;
-      this.k9Yaw = Math.atan2(vPos[0] - this.k9Pos.x, vPos[2] - this.k9Pos.z);
+      heading = Math.atan2(vPos[0] - this.k9Pos.x, vPos[2] - this.k9Pos.z);
+      look = _vecC.set(vPos[0], this.k9Pos.y, vPos[2]);
+      noseHigh = 0;
       this.k9BarkTimer -= dt;
       if (this.k9BarkTimer <= 0) {
-        this.k9BarkTimer = 4.2;
-        const distToPlayer = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
-        this.audio.playDogBark(distToPlayer, false);
+        // After assessing it, a trained dog leaves dead scent on its own
+        const node = this.k9ActiveVictim;
+        const handlerFar = Math.hypot(vPos[0] - this.playerPos.x, vPos[2] - this.playerPos.z) > 8.5;
+        if (handlerFar) {
+          node.dismissed = true;
+          this.k9ActiveVictim = null;
+          this.k9State = 'searching';
+          this.k9Command = 'search';
+          this.brain.newCast();
+        }
+        this.k9BarkTimer = 5;
       }
     } else if (this.k9State === 'scent_tracking' && this.k9ActiveVictim) {
       const v = this.k9ActiveVictim;
-      const dist = Math.hypot(v.spec.position[0] - this.k9Pos.x, v.spec.position[2] - this.k9Pos.z);
-      if (dist < 2.2) {
-        if (v.spec.isLive) {
-          this.k9State = 'alerting';
-          this.k9BarkTimer = 0.25;
-          v.beaconLight.visible = true;
-          v.beaconMat.color.setHex(0xf59e0b);
-          v.beaconMat.emissive.setHex(0xd97706);
-          v.beaconMat.emissiveIntensity = 1.25;
-          this.showRadio(UI_TEXT[this.language].msgDogAlert, 'alert', 4.5);
-        } else {
-          this.k9State = 'false_interest';
-          this.k9BarkTimer = 1.8;
-          this.showRadio(UI_TEXT[this.language].msgDogInterest, 'warning', 4.2);
+      const idx = this.world.victimNodes.indexOf(v);
+      const [ax, az] = this.nearestAccess(idx, this.k9Pos.x, this.k9Pos.z);
+      const dist = Math.min(
+        Math.hypot(v.spec.position[0] - this.k9Pos.x, v.spec.position[2] - this.k9Pos.z),
+        Math.hypot(ax - this.k9Pos.x, az - this.k9Pos.z) + 0.75
+      );
+      if (v.confirmed || v.dismissed) {
+        this.k9ActiveVictim = null;
+        this.k9State = 'searching';
+        this.k9Command = 'search';
+      } else if (dist < 1.75) {
+        // Pinpoints nose-down at the opening before it commits
+        noseHigh = 0;
+        heading = Math.atan2(v.spec.position[0] - this.k9Pos.x, v.spec.position[2] - this.k9Pos.z);
+        this.k9PinpointTimer += dt;
+        if (this.k9PinpointTimer > 1.15) {
+          if (v.spec.isLive) {
+            this.k9State = 'alerting';
+            this.k9BarkTimer = 0.1;
+            this.k9BarksInBout = 0;
+            v.beaconLight.visible = true;
+            v.beaconMat.color.setHex(0xf59e0b);
+            v.beaconMat.emissive.setHex(0xd97706);
+            v.beaconMat.emissiveIntensity = 1.25;
+            this.showRadio(UI_TEXT[this.language].msgDogAlert, 'alert', 4.5);
+          } else {
+            this.k9State = 'false_interest';
+            this.k9BarkTimer = 6;
+            this.showRadio(UI_TEXT[this.language].msgDogInterest, 'warning', 4.2);
+          }
         }
       } else {
-        desiredX = v.spec.position[0];
-        desiredZ = v.spec.position[2];
-        moveNow = true;
-        speedGoal = dogMoveMax * 0.88;
+        const m = this.brain.track(brainIn, this.scentField, this.scentSources, ax, az);
+        heading = m.heading;
+        speedGoal = m.hold ? 0 : trot * m.speed;
+        noseHigh = m.noseHigh;
+        turnRate = 6;
+        if (scent.victim && scent.victim !== v && scent.strength > 0.45) this.k9ActiveVictim = scent.victim;
+        if (this.brain.lostFor > 9) {
+          // The scent is gone: back to covering ground
+          this.k9ActiveVictim = null;
+          this.k9State = this.k9Command === 'fan_search' ? 'fan_searching' : 'searching';
+          this.brain.newCast();
+        }
       }
-    } else if (this.k9State === 'searching') {
-      // Check if nose hit a live or false scent cone
-      if (scent.victim && scent.strength > 0.26) {
-        this.k9ActiveVictim = scent.victim;
-        this.k9State = 'scent_tracking';
+    } else if (this.k9State === 'searching' || this.k9State === 'fan_searching') {
+      if (scent.victim && scent.strength > (this.k9State === 'fan_searching' ? 0.15 : 0.17)) {
+        beginTracking();
       } else {
-        // Forward advance search ahead of handler
-        this.k9SearchArcAngle += dt * 0.72;
-        const fwdX = -Math.sin(this.playerYaw);
-        const fwdZ = -Math.cos(this.playerYaw);
-        const rightX = Math.cos(this.playerYaw);
-        const rightZ = -Math.sin(this.playerYaw);
-        const lateral = Math.sin(this.k9SearchArcAngle) * 5.2;
-        const depth = 9.0 + Math.cos(this.k9SearchArcAngle * 0.5) * 4.0;
-        desiredX = this.playerPos.x + fwdX * depth + rightX * lateral;
-        desiredZ = this.playerPos.z + fwdZ * depth + rightZ * lateral;
-        moveNow = true;
-        speedGoal = dogMoveMax * 0.9;
-      }
-    } else if (this.k9State === 'fan_searching') {
-      // Wide tactical crosswind fan sweep anchored to handler's cast axis
-      if (scent.victim && scent.strength > 0.22) {
-        this.k9ActiveVictim = scent.victim;
-        this.k9State = 'scent_tracking';
-      } else {
-        this.fanPhase += dt * 0.58;
-        const fwdX = -Math.sin(this.fanAnchorYaw);
-        const fwdZ = -Math.cos(this.fanAnchorYaw);
-        const rightX = Math.cos(this.fanAnchorYaw);
-        const rightZ = -Math.sin(this.fanAnchorYaw);
-        const band = Math.floor(this.fanPhase / Math.PI) % 3;
-        const depth = 5.5 + band * 5.5;
-        const sweepWidth = 10.5 + band * 2.5;
-        const lateral = Math.sin(this.fanPhase) * sweepWidth;
-        desiredX = this.fanAnchorPos.x + fwdX * depth + rightX * lateral;
-        desiredZ = this.fanAnchorPos.z + fwdZ * depth + rightZ * lateral;
-        moveNow = true;
-        speedGoal = dogMoveMax * 0.94;
+        const m = this.brain.search(brainIn);
+        heading = m.heading;
+        speedGoal = m.hold ? 0 : trot * m.speed * (this.k9State === 'fan_searching' ? 1.08 : 1);
+        noseHigh = m.noseHigh;
+        turnRate = 4.2;
       }
     }
+    this.k9NoseHigh = THREE.MathUtils.damp(this.k9NoseHigh, noseHigh, 5, dt);
+    this.k9.setNoseHigh(this.k9NoseHigh);
+    this.k9.setLookTarget(look);
 
-    if (moveNow) {
-      const dx = desiredX - this.k9Pos.x;
-      const dz = desiredZ - this.k9Pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.15) {
-        const targetYaw = Math.atan2(dx, dz);
-        const diff = Math.atan2(Math.sin(targetYaw - this.k9Yaw), Math.cos(targetYaw - this.k9Yaw));
-        this.k9Yaw += diff * Math.min(1, dt * 6.5);
-        this.k9Speed = THREE.MathUtils.damp(this.k9Speed, speedGoal, 8, dt);
-        this.k9Pos.x += (dx / d) * this.k9Speed * dt;
-        this.k9Pos.z += (dz / d) * this.k9Speed * dt;
-        this.resolveCollisions(this.k9Pos, 0.45, true);
+    // Moves the way a dog does: turns into its heading, slows for tight turns, no sideways sliding
+    const yawErr = Math.atan2(Math.sin(heading - this.k9Yaw), Math.cos(heading - this.k9Yaw));
+    this.k9Yaw += THREE.MathUtils.clamp(yawErr * 7, -turnRate, turnRate) * dt;
+    const turnSlow = 1 - 0.72 * Math.min(1, Math.abs(yawErr) / 1.7);
+    const goal = speedGoal * turnSlow;
+    const accel = goal > this.k9Speed ? 5.5 : 8.5;
+    this.k9Speed += THREE.MathUtils.clamp(goal - this.k9Speed, -accel * dt, accel * dt);
+    if (this.k9Speed > 0.02) {
+      this.k9Pos.x += Math.sin(this.k9Yaw) * this.k9Speed * dt;
+      this.k9Pos.z += Math.cos(this.k9Yaw) * this.k9Speed * dt;
+      this.resolveCollisions(this.k9Pos, 0.4, true);
+      // Never walks through the handler
+      const px = this.k9Pos.x - this.playerPos.x, pz = this.k9Pos.z - this.playerPos.z;
+      const pd = Math.hypot(px, pz);
+      if (pd < 0.75 && pd > 1e-3) {
+        this.k9Pos.x = this.playerPos.x + (px / pd) * 0.75;
+        this.k9Pos.z = this.playerPos.z + (pz / pd) * 0.75;
       }
-    } else {
-      this.k9Speed = THREE.MathUtils.damp(this.k9Speed, 0, 10, dt);
     }
 
     // Track whether K9 is inside an inaccessible collapsed void chamber
@@ -1549,7 +1714,12 @@ export class SARGameEngine {
 
     // Ground clamp & animate K9
     this.placeK9OnGround(this.k9Pos.x, this.k9Pos.z);
-    const animState = this.k9BarkBurstTimer > 0 ? 'alerting' : this.k9State;
+    this.k9.setEnvironment({
+      groundHeightAt: this.world.groundHeightAt,
+      wetness: weather.precipitation === 'rain' ? 1 : 0,
+      windX, windZ,
+    });
+    const animState = this.k9BarkBurstTimer > 0 && this.k9State !== 'scent_tracking' ? 'alerting' : this.k9State;
     this.k9.updateAnimation(dt, this.k9Speed, animState, this.k9HeatStress, this.k9ScentStrength, this.elapsedTotal);
 
     // Subtle panting audio
@@ -1613,6 +1783,11 @@ export class SARGameEngine {
     const txt = UI_TEXT[this.language];
     // Priority 1: Confirm live survivor or dismiss false pocket if dog is alerting
     if (this.k9ActiveVictim && (this.k9State === 'alerting' || this.k9State === 'false_interest')) {
+      const vp = this.k9ActiveVictim.spec.position;
+      if (Math.hypot(vp[0] - this.playerPos.x, vp[2] - this.playerPos.z) > 9) {
+        this.contextualPrompt = null;
+        return;
+      }
       if (this.k9ActiveVictim.spec.isLive && !this.k9ActiveVictim.confirmed) {
         this.contextualPrompt = {
           key: 'X',
@@ -1633,7 +1808,7 @@ export class SARGameEngine {
       }
     }
     // Priority 2: INSARAG spray marking nearby void
-    const markable = this.findNearestVictimNode(6.8, (v) => !v.marked);
+    const markable = this.findNearestVictimNode(6.8, (v) => !v.marked && this.isLocated(v));
     if (markable) {
       this.contextualPrompt = {
         key: 'M',
@@ -1659,6 +1834,8 @@ export class SARGameEngine {
       focusZ + Math.cos(this.briefingOrbitAngle) * radius
     );
     this.camera.lookAt(focusX, focusY - 0.1, focusZ);
+    this.k9.setLookTarget(null);
+    this.k9.setEnvironment({ groundHeightAt: this.world?.groundHeightAt });
     this.k9.updateAnimation(dt, 0, 'heel', 18, 0.2, this.elapsedTotal);
   }
 
@@ -1766,6 +1943,25 @@ export class SARGameEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  private lastFrameMs = 0;
+
+  /** Keeps the game fluid on phones by trading resolution, never gameplay, when frames run long. */
+  private tuneResolution(now: number): void {
+    const ms = now - this.lastFrameMs;
+    this.lastFrameMs = now;
+    if (this.isSoftwareGl || ms <= 0 || ms > 400) return;
+    if (ms > 27) { this.slowFrames += 1; this.fastFrames = 0; }
+    else if (ms < 19) { this.fastFrames += 1; this.slowFrames = Math.max(0, this.slowFrames - 1); }
+    let next = this.pixelRatio;
+    if (this.slowFrames > 40) next = Math.max(0.75, this.pixelRatio * 0.86);
+    else if (this.fastFrames > 900) next = Math.min(this.maxPixelRatio, this.pixelRatio * 1.08);
+    if (this.slowFrames > 40 || this.fastFrames > 900) { this.slowFrames = 0; this.fastFrames = 0; }
+    if (Math.abs(next - this.pixelRatio) > 0.01) {
+      this.pixelRatio = next;
+      this.renderer.setPixelRatio(next);
+    }
+  }
+
   private readonly loop = (): void => {
     if (this.disposed) return;
     const now = performance.now();
@@ -1773,6 +1969,7 @@ export class SARGameEngine {
     this.lastTimeMs = now;
     this.elapsedTotal += dt;
 
+    this.tuneResolution(now);
     this.updateWeatherVisuals(dt);
 
     if (this.phase === 'briefing' || this.phase === 'debrief') {

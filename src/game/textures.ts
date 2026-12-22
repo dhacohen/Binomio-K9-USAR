@@ -601,64 +601,81 @@ export function drawInsaragMarkingCanvas(
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  ctx.fillStyle = '#7e7b74';
-  ctx.fillRect(0, 0, w, h);
+  // Transparent sheet: the paint lands on whatever broken wall is behind it
+  const rand = seededRand(voidLabel.charCodeAt(0) * 19 + voidLabel.charCodeAt(voidLabel.length - 1) * 5 + 7);
+  if (state === 'unmarked') return;
 
-  const rand = seededRand(voidLabel.charCodeAt(0) * 19 + 7);
-  for (let i = 0; i < 650; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
-    ctx.fillRect(rand() * w, rand() * h, 4 + rand() * 8, 4 + rand() * 8);
-  }
-
-  if (state === 'unmarked') {
-    ctx.strokeStyle = 'rgba(232,93,4,0.48)';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 10]);
-    ctx.strokeRect(18, 18, w - 36, h - 36);
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(245,245,245,0.62)';
-    ctx.font = 'bold 46px "Barlow Condensed", sans-serif';
+  // Spray paint: soft overspray, a dense core, uneven edges and a few runs
+  const paint = '255,92,10';
+  const spray = (x0: number, y0: number, x1: number, y1: number, width: number) => {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const x = x0 + (x1 - x0) * t + (rand() - 0.5) * 2, y = y0 + (y1 - y0) * t + (rand() - 0.5) * 2;
+      const r = width * (0.92 + rand() * 0.2);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${paint},0.62)`);
+      g.addColorStop(0.55, `rgba(${paint},0.4)`);
+      g.addColorStop(1, `rgba(${paint},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      if (rand() < 0.35) {
+        const a = rand() * Math.PI * 2, d = width * (0.9 + rand() * 0.9);
+        ctx.fillStyle = `rgba(${paint},0.45)`;
+        ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.6, 1.6);
+      }
+    }
+  };
+  const drip = (x: number, y: number, len: number) => {
+    ctx.strokeStyle = `rgba(${paint},0.8)`;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 3, y + len);
+    ctx.stroke();
+  };
+  const letter = (t: string, x: number, y: number, size: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.03);
+    ctx.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`SECTOR ${voidLabel}`, w / 2, h / 2 - 14);
-    ctx.font = '600 22px "JetBrains Mono", monospace';
-    ctx.fillText('[M] INSARAG', w / 2, h / 2 + 34);
-    return;
-  }
-
-  const paint = isLive ? '#ff5f00' : '#eab308';
-  ctx.strokeStyle = paint;
-  ctx.fillStyle = paint;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  ctx.lineWidth = 14;
-  ctx.strokeRect(48, 48, w - 96, h - 96);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(${paint},0.3)`;
+    ctx.lineWidth = size * 0.16;
+    ctx.strokeText(t, 0, 0);
+    ctx.fillStyle = `rgba(${paint},0.95)`;
+    ctx.fillText(t, 0, 0);
+    ctx.restore();
+  };
 
   if (isLive) {
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(64, h - 64);
-    ctx.lineTo(w - 64, 64);
-    ctx.stroke();
+    // INSARAG victim marking: large V, live count below, depth and an arrow to the void
+    spray(150, 60, 256, 300, 17);
+    spray(362, 60, 256, 300, 17);
+    drip(256, 306, 30);
+    drip(158, 82, 26);
+    letter('L-1', 256, 372, 104);
+    letter(`${depthMeters.toFixed(1)} m`, 214, 456, 54);
+    spray(318, 456, 402, 456, 8);
+    spray(402, 456, 378, 436, 7);
+    spray(402, 456, 378, 476, 7);
   } else {
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(64, 64);
-    ctx.lineTo(w - 64, h - 64);
-    ctx.moveTo(w - 64, 64);
-    ctx.lineTo(64, h - 64);
-    ctx.stroke();
+    // Searched and clear: circled C with the team that cleared it
+    let px = 256 + 138, py = 206;
+    for (let i = 1; i <= 26; i++) {
+      const a = (i / 26) * Math.PI * 2;
+      const x = 256 + Math.cos(a) * 138, y = 206 + Math.sin(a) * 134;
+      spray(px, py, x, y, 14);
+      px = x;
+      py = y;
+    }
+    drip(256, 344, 28);
+    letter('C', 256, 212, 190);
+    letter(teamCode, 256, 430, 62);
   }
-
-  ctx.font = 'bold 44px "Barlow Condensed", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(isLive ? `L-1 · ${depthMeters.toFixed(1)}m` : 'NIL · X', w / 2, 108);
-  ctx.font = 'bold 34px "JetBrains Mono", monospace';
-  ctx.fillText(teamCode, w / 2, h - 88);
-  ctx.font = 'bold 28px "JetBrains Mono", monospace';
-  ctx.fillText(voidLabel, 118, h / 2 + 10);
-  ctx.fillText('ASR-3', w - 122, h / 2 + 10);
 }
 
 /**
@@ -873,3 +890,27 @@ export function createSprayCanTexture(anisotropy: number): THREE.CanvasTexture {
   return configureTexture(canvas, true, anisotropy, 1, 1);
 }
 
+
+/** Yellow and black barrier tape, one repeat every 60 cm. */
+export function createBarrierTapeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e8b90c';
+  g.fillRect(0, 0, 256, 32);
+  g.fillStyle = '#16140f';
+  for (let i = 0; i < 4; i++) {
+    g.beginPath();
+    g.moveTo(i * 64, 32);
+    g.lineTo(i * 64 + 32, 32);
+    g.lineTo(i * 64 + 58, 0);
+    g.lineTo(i * 64 + 26, 0);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

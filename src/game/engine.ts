@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SARAudioEngine } from './audio';
 import { BREEDS, getDeploymentZones, SCENARIOS, UI_TEXT, USAR_TEAMS, WEATHER_ORDER, WEATHERS } from './data';
 import { HandlerFirstPersonRig } from './handlerView';
+import { worldUniforms } from './surfaces';
+import { Precipitation, Sky, SUN_DIR } from './atmosphere';
 import { K9Brain } from './k9Brain';
 import { K9QualityOptions, K9UnitModel } from './k9Model';
 import { ScentField, ScentSource } from './scent';
-import { drawInsaragMarkingCanvas } from './textures';
+import { createDustPlumeTexture, drawInsaragMarkingCanvas } from './textures';
 import {
   BreedId,
   CameraViewMode,
@@ -27,6 +28,21 @@ import { buildDisasterWorld, BuiltWorld, VictimWorldNode } from './worldBuilder'
 const _vecA = new THREE.Vector3();
 const _vecB = new THREE.Vector3();
 const _vecC = new THREE.Vector3();
+const _sunRight = new THREE.Vector3();
+const _sunUp = new THREE.Vector3();
+const _colA = new THREE.Color();
+
+/** Image-based light from the sky already carries part of the ambient. */
+const HEMI_SHARE = 0.42;
+
+/** Cloud cover, how clearly the sun shows, and how much haze sits between the site and the horizon. */
+const SKY_LOOK: Record<WeatherId, { cover: number; sun: number; haze: number; key: number; env: number }> = {
+  clear_dust: { cover: 0.42, sun: 1, haze: 0.42, key: 2.3, env: 0.75 },
+  heavy_rain: { cover: 0.92, sun: 0.05, haze: 0.7, key: 0.75, env: 1.15 },
+  dense_fog: { cover: 0.8, sun: 0.12, haze: 0.97, key: 0.8, env: 0.95 },
+  alpine_snow: { cover: 0.74, sun: 0.3, haze: 0.72, key: 1, env: 0.85 },
+  night_blackout: { cover: 0.5, sun: 0.04, haze: 0.62, key: 1, env: 1 },
+};
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 function detectSoftwareGl(): boolean {
@@ -86,7 +102,7 @@ export class SARGameEngine {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly rimLight: THREE.DirectionalLight;
-  private readonly skyMat: THREE.ShaderMaterial;
+  private readonly sky: Sky;
   private readonly handlerRig: HandlerFirstPersonRig;
   public readonly audio: SARAudioEngine;
 
@@ -100,10 +116,12 @@ export class SARGameEngine {
   private readonly k9CamForward = new THREE.Vector3();
 
   // Weather & FX particle pools
-  private readonly precipPoints: THREE.Points;
-  private readonly precipMat: THREE.PointsMaterial;
-  private readonly precipGeo: THREE.BufferGeometry;
-  private readonly precipVelocities: Float32Array;
+  private readonly precip: Precipitation;
+  private readonly shadowHalf: number;
+  private readonly voidGlow = new THREE.PointLight(0xdbeafe, 0, 5.2, 1.8);
+  private envBakes: number[] = [];
+  private curHaze = 0.4;
+  private skyLight = new THREE.Color(1, 1, 1);
   private readonly chalkPoints: THREE.Points;
   private readonly chalkMat: THREE.PointsMaterial;
   private readonly chalkGeo: THREE.BufferGeometry;
@@ -260,10 +278,8 @@ export class SARGameEngine {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0xb7a790, 0.0155);
 
-    // Mandatory RoomEnvironment IBL
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    this.sky = new Sky(this.renderer);
+    this.scene.add(this.sky.mesh);
 
     // Cameras: Handler first-person + K9 harness-mounted wide-angle bodycam
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
@@ -271,88 +287,23 @@ export class SARGameEngine {
     this.scene.add(this.camera);
     this.k9Camera = new THREE.PerspectiveCamera(86, aspect, 0.08, 160);
 
-    // Realistic atmospheric sky dome with Sun disc, Mie scattering glow, and soft cloud strata
-    const skyGeo = new THREE.SphereGeometry(180, 32, 20);
-    this.skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: {
-        topColor: { value: new THREE.Color(0x5c6f82) },
-        bottomColor: { value: new THREE.Color(0xc2b097) },
-        sunDir: { value: new THREE.Vector3(0.55, 0.42, 0.72).normalize() },
-        sunColor: { value: new THREE.Color(0xffeed6) },
-      },
-      vertexShader: `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 topColor;
-        uniform vec3 bottomColor;
-        uniform vec3 sunDir;
-        uniform vec3 sunColor;
-        varying vec3 vWorldPos;
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-        }
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-            u.y
-          );
-        }
-        void main() {
-          vec3 d = normalize(vWorldPos);
-          float h = clamp(d.y, 0.0, 1.0);
-          vec3 sky = mix(bottomColor, topColor, smoothstep(0.0, 0.56, h));
-
-          // Subtle layered overcast/cirrus clouds
-          if (d.y > 0.02) {
-            vec2 uv = d.xz / (d.y + 0.18) * 1.4;
-            float c1 = noise(uv * 1.5);
-            float c2 = noise(uv * 3.1 + 4.2);
-            float clouds = smoothstep(0.38, 0.85, c1 * 0.65 + c2 * 0.35) * smoothstep(0.02, 0.25, d.y);
-            sky = mix(sky, mix(bottomColor, vec3(0.95, 0.96, 0.98), 0.35), clouds * 0.32);
-          }
-
-          // Mie solar scattering & soft disc
-          float sunDot = max(dot(d, normalize(sunDir)), 0.0);
-          sky += sunColor * pow(sunDot, 10.0) * 0.22;
-          sky += sunColor * smoothstep(0.9965, 0.9992, sunDot) * 0.85;
-
-          gl_FragColor = vec4(sky, 1.0);
-        }
-      `,
-    });
-    const skyDome = new THREE.Mesh(skyGeo, this.skyMat);
-    this.scene.add(skyDome);
-
     // 3-Point Warm/Cool Lighting Rig
     this.hemiLight = new THREE.HemisphereLight(0xd9cdb8, 0x4b4238, 0.95);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffdfba, 2.55);
-    this.sunLight.position.set(28, 36, 22);
+    this.sunLight.position.copy(SUN_DIR).multiplyScalar(50);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
-    this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 110;
-    this.sunLight.shadow.camera.left = -36;
-    this.sunLight.shadow.camera.right = 36;
-    this.sunLight.shadow.camera.top = 36;
-    this.sunLight.shadow.camera.bottom = -36;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
-    this.sunLight.shadow.radius = 3;
+    const sh = this.sunLight.shadow;
+    sh.mapSize.setScalar(this.isHandheld ? 1024 : 2048);
+    this.shadowHalf = this.isHandheld ? 17 : 24;
+    sh.camera.near = 2;
+    sh.camera.far = 120;
+    sh.camera.left = sh.camera.bottom = -this.shadowHalf;
+    sh.camera.right = sh.camera.top = this.shadowHalf;
+    sh.bias = -0.0004;
+    sh.normalBias = 0.035;
+    sh.radius = 2.2;
     this.scene.add(this.sunLight);
 
     this.rimLight = new THREE.DirectionalLight(0xa3bfd9, 0.55);
@@ -362,28 +313,9 @@ export class SARGameEngine {
     // First-person handler rig attached to camera
     this.handlerRig = new HandlerFirstPersonRig(this.camera);
 
-    // Dynamic weather precipitation pool (rain / snow / dust)
-    const pCount = 900;
-    const pPositions = new Float32Array(pCount * 3);
-    this.precipVelocities = new Float32Array(pCount);
-    for (let i = 0; i < pCount; i++) {
-      pPositions[i * 3] = (Math.random() - 0.5) * 44;
-      pPositions[i * 3 + 1] = Math.random() * 20;
-      pPositions[i * 3 + 2] = (Math.random() - 0.5) * 44;
-      this.precipVelocities[i] = 0.7 + Math.random() * 0.6;
-    }
-    this.precipGeo = new THREE.BufferGeometry();
-    this.precipGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
-    this.precipMat = new THREE.PointsMaterial({
-      color: 0xd8dee4,
-      size: 0.14,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-    });
-    this.precipPoints = new THREE.Points(this.precipGeo, this.precipMat);
-    this.precipPoints.frustumCulled = false;
-    this.scene.add(this.precipPoints);
+    this.precip = new Precipitation(this.isSoftwareGl ? 700 : this.isHandheld ? 1500 : 3200);
+    this.scene.add(this.precip.group);
+    this.scene.add(this.voidGlow);
 
     // Tactical wind-check chalk puff particle pool
     const cCount = 90;
@@ -392,6 +324,7 @@ export class SARGameEngine {
     this.chalkGeo = new THREE.BufferGeometry();
     this.chalkGeo.setAttribute('position', new THREE.BufferAttribute(cPositions, 3));
     this.chalkMat = new THREE.PointsMaterial({
+      map: createDustPlumeTexture(),
       color: 0xffedd5,
       size: 0.34,
       transparent: true,
@@ -577,7 +510,16 @@ export class SARGameEngine {
       this.world = null;
     }
     const scenario = SCENARIOS[this.scenarioId];
-    this.world = buildDisasterWorld(scenario, this.maxAnisotropy, this.teamLevel);
+    this.world = buildDisasterWorld(
+      scenario,
+      this.maxAnisotropy,
+      this.teamLevel,
+      this.isSoftwareGl
+        ? { density: 0.35, terrainSegments: 72 }
+        : this.isHandheld
+          ? { density: 0.55, terrainSegments: 96 }
+          : { density: 1, terrainSegments: 144 }
+    );
     this.scene.add(this.world.group);
     this.resetPositions();
   }
@@ -691,6 +633,19 @@ export class SARGameEngine {
     this.curSunColor.setHex(w.sunColor);
     this.curHemiSky.setHex(w.hemiSky);
     this.curHemiGround.setHex(w.hemiGround);
+    const look = SKY_LOOK[id];
+    this.sky.uniforms.uCover.value = look.cover;
+    this.sky.uniforms.uSun.value = look.sun;
+    this.curHaze = look.haze;
+    (this.scene.fog as THREE.FogExp2).density = w.fogDensity;
+    this.sunLight.intensity = w.sunIntensity * look.key;
+    this.scene.environmentIntensity = look.env;
+    this.hemiLight.intensity = w.hemiIntensity * HEMI_SHARE;
+    this.renderer.toneMappingExposure = w.exposure;
+    worldUniforms.uWet.value = w.precipitation === 'rain' ? 1 : 0;
+    this.applyAtmosphere();
+    this.sky.bakeEnvironment(this.scene);
+    this.envBakes = [];
     this.headlampOn = w.nightMode;
     this.handlerRig.setHeadlamp(this.headlampOn);
   }
@@ -775,6 +730,7 @@ export class SARGameEngine {
 
   public setWeather(id: WeatherId): void {
     this.weatherId = id;
+    this.envBakes = [0.8, 2, 4.5].map((t) => this.elapsedTotal + t);
     if (WEATHERS[id].nightMode && !this.headlampOn) {
       this.headlampOn = true;
       this.handlerRig.setHeadlamp(true);
@@ -1029,6 +985,7 @@ export class SARGameEngine {
       node.spec.depthMeters
     );
     node.markingTexture.needsUpdate = true;
+    node.markingMesh.visible = true;
     node.beaconLight.visible = true;
     node.beaconMat.color.setHex(node.spec.isLive ? 0x22c55e : 0xeab308);
     node.beaconMat.emissive.setHex(node.spec.isLive ? 0x16a34a : 0xca8a04);
@@ -1299,6 +1256,24 @@ export class SARGameEngine {
     }
   }
 
+  /** Sky, fog, sun and horizon always share the same colours. */
+  private applyAtmosphere(): void {
+    const u = this.sky.uniforms;
+    u.topColor.value.copy(this.curSkyTop);
+    u.bottomColor.value.copy(this.curSkyHorizon);
+    u.sunColor.value.copy(this.curSunColor);
+    u.groundColor.value.copy(this.curHemiGround);
+    (this.scene.fog as THREE.FogExp2).color.copy(this.curFogColor).lerp(this.curSkyHorizon, 0.6);
+    this.sunLight.color.copy(this.curSunColor);
+    this.hemiLight.color.copy(this.curHemiSky);
+    this.hemiLight.groundColor.copy(this.curHemiGround);
+    this.skyLight
+      .copy(this.curSunColor).multiplyScalar(this.sunLight.intensity * 0.12)
+      .add(_colA.copy(this.curHemiSky).multiplyScalar(this.hemiLight.intensity * 0.75));
+    u.uHaze.value = this.curHaze;
+    this.world?.backdrop.setAtmosphere(this.curHaze, this.curSkyHorizon, this.skyLight);
+  }
+
   private updateWeatherVisuals(dt: number): void {
     const w = WEATHERS[this.weatherId];
     // Smooth color & density transitions
@@ -1310,18 +1285,12 @@ export class SARGameEngine {
     this.curHemiSky.lerp(this.tmpColor.setHex(w.hemiSky), lerpSpeed);
     this.curHemiGround.lerp(this.tmpColor.setHex(w.hemiGround), lerpSpeed);
 
-    this.skyMat.uniforms.topColor.value.copy(this.curSkyTop);
-    this.skyMat.uniforms.bottomColor.value.copy(this.curSkyHorizon);
-    this.skyMat.uniforms.sunColor.value.copy(this.curSunColor);
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.copy(this.curFogColor);
     fog.density = THREE.MathUtils.damp(fog.density, w.fogDensity, 1.4, dt);
 
-    this.sunLight.color.copy(this.curSunColor);
-    this.sunLight.intensity = THREE.MathUtils.damp(this.sunLight.intensity, w.sunIntensity, 1.4, dt);
-    this.hemiLight.color.copy(this.curHemiSky);
-    this.hemiLight.groundColor.copy(this.curHemiGround);
-    this.hemiLight.intensity = THREE.MathUtils.damp(this.hemiLight.intensity, w.hemiIntensity, 1.4, dt);
+    this.sunLight.intensity = THREE.MathUtils.damp(this.sunLight.intensity, w.sunIntensity * SKY_LOOK[this.weatherId].key, 1.4, dt);
+    this.scene.environmentIntensity = THREE.MathUtils.damp(this.scene.environmentIntensity, SKY_LOOK[this.weatherId].env, 1.4, dt);
+    this.hemiLight.intensity = THREE.MathUtils.damp(this.hemiLight.intensity, w.hemiIntensity * HEMI_SHARE, 1.4, dt);
     this.renderer.toneMappingExposure = THREE.MathUtils.damp(this.renderer.toneMappingExposure, w.exposure, 1.4, dt);
 
     // Subtle wind drift
@@ -1338,41 +1307,29 @@ export class SARGameEngine {
       }
     }
 
-    // Precipitation particles anchored around camera
-    const posAttr = this.precipGeo.attributes.position as THREE.BufferAttribute;
+    const look = SKY_LOOK[this.weatherId];
+    const su = this.sky.uniforms;
+    su.uCover.value = THREE.MathUtils.damp(su.uCover.value, look.cover, 0.9, dt);
+    su.uSun.value = THREE.MathUtils.damp(su.uSun.value, look.sun, 1.2, dt);
+    this.curHaze = THREE.MathUtils.damp(this.curHaze, look.haze, 1.2, dt);
+    const [wvx, wvz] = this.windVector();
+    su.uDrift.value.x -= wvx * dt * 0.0011;
+    su.uDrift.value.y -= wvz * dt * 0.0011;
     const isRain = w.precipitation === 'rain';
-    const isSnow = w.precipitation === 'snow';
-    const isDust = w.precipitation === 'dust';
-    this.precipPoints.visible = isRain || isSnow || isDust;
-
-    if (this.precipPoints.visible) {
-      this.precipMat.color.setHex(isRain ? 0xcad6e2 : isSnow ? 0xf1f5f9 : 0xd6c3a5);
-      this.precipMat.size = isRain ? 0.14 : isSnow ? 0.19 : 0.16;
-      this.precipMat.opacity = isRain ? 0.55 : isSnow ? 0.72 : 0.34;
-      const towardRad = THREE.MathUtils.degToRad(this.windFromDeg + 180);
-      const wx = Math.sin(towardRad) * this.windSpeedMs * 0.45;
-      const wz = -Math.cos(towardRad) * this.windSpeedMs * 0.45;
-      const fallRate = isRain ? 18 : isSnow ? 2.4 : 0.55;
-
-      for (let i = 0; i < posAttr.count; i++) {
-        let px = posAttr.getX(i);
-        let py = posAttr.getY(i);
-        let pz = posAttr.getZ(i);
-        const vm = this.precipVelocities[i];
-        px += wx * vm * dt;
-        py -= fallRate * vm * dt;
-        pz += wz * vm * dt;
-
-        // Keep volume wrapped near camera
-        if (py < 0) py += 20;
-        if (px - this.camera.position.x > 22) px -= 44;
-        if (px - this.camera.position.x < -22) px += 44;
-        if (pz - this.camera.position.z > 22) pz -= 44;
-        if (pz - this.camera.position.z < -22) pz += 44;
-        posAttr.setXYZ(i, px, py, pz);
-      }
-      posAttr.needsUpdate = true;
+    worldUniforms.uTime.value = this.elapsedTotal;
+    worldUniforms.uWind.value.set(wvx, wvz);
+    // The ground wets quickly and dries slowly
+    worldUniforms.uWet.value = THREE.MathUtils.damp(worldUniforms.uWet.value, isRain ? 1 : 0, isRain ? 0.35 : 0.03, dt);
+    this.applyAtmosphere();
+    if (this.envBakes.length && this.elapsedTotal > this.envBakes[0]) {
+      this.envBakes.shift();
+      this.sky.bakeEnvironment(this.scene);
     }
+    const eye = this.phase === 'playing' && this.cameraMode === 'k9_cam' ? this.k9Camera : this.camera;
+    this.precip.update(
+      dt, this.elapsedTotal, eye.position, w.precipitation, wvx, wvz, this.skyLight,
+      this.renderer.domElement.height
+    );
 
     // Chalk wind puff update
     if (this.chalkActiveTimer > 0) {
@@ -2005,10 +1962,37 @@ export class SARGameEngine {
       }
     }
 
+    // One phone glow follows the nearest trapped person instead of a light per victim
+    if (this.world) {
+      let best = Infinity;
+      const ref = this.cameraMode === 'k9_cam' ? this.k9Pos : this.playerPos;
+      for (const n of this.world.victimNodes) {
+        if (!n.spec.isLive) continue;
+        const d = Math.hypot(n.spec.position[0] - ref.x, n.spec.position[2] - ref.z);
+        if (d < best) {
+          best = d;
+          this.voidGlow.position.set(n.spec.position[0], this.world.groundHeightAt(n.spec.position[0], n.spec.position[2]) + 0.42, n.spec.position[2] - 0.4);
+        }
+      }
+      this.voidGlow.intensity = best < Infinity ? 2.4 : 0;
+    }
+
     // Keep shadow map centered around action
-    _vecA.set(this.playerPos.x + 28, 36, this.playerPos.z + 22);
-    this.sunLight.position.copy(_vecA);
-    _vecB.set(this.playerPos.x, 0, this.playerPos.z);
+    const inPlay = this.phase === 'playing' || this.phase === 'paused';
+    const ahead = inPlay ? this.shadowHalf * 0.5 : 0;
+    _vecB.set(
+      (inPlay ? this.playerPos.x : 0) - Math.sin(this.playerYaw) * ahead,
+      0,
+      (inPlay ? this.playerPos.z : 6) - Math.cos(this.playerYaw) * ahead
+    );
+    // Snap to whole shadow texels so edges do not crawl while walking
+    const texel = (this.shadowHalf * 2) / this.sunLight.shadow.mapSize.x;
+    _sunRight.set(0, 1, 0).cross(SUN_DIR).normalize();
+    _sunUp.copy(SUN_DIR).cross(_sunRight);
+    const pr = _vecB.dot(_sunRight), pu = _vecB.dot(_sunUp);
+    _vecB.addScaledVector(_sunRight, Math.round(pr / texel) * texel - pr);
+    _vecB.addScaledVector(_sunUp, Math.round(pu / texel) * texel - pu);
+    this.sunLight.position.copy(_vecB).addScaledVector(SUN_DIR, 52);
     this.sunLight.target.position.copy(_vecB);
     this.sunLight.target.updateMatrixWorld();
 
@@ -2062,13 +2046,12 @@ export class SARGameEngine {
     this.world?.dispose();
     this.k9?.dispose();
     this.handlerRig.dispose();
-    this.precipGeo.dispose();
-    this.precipMat.dispose();
+    this.precip.dispose();
     this.chalkGeo.dispose();
     this.chalkMat.dispose();
     this.directRing.geometry.dispose();
     this.directRingMat.dispose();
-    this.skyMat.dispose();
+    this.sky.dispose();
     this.audio.dispose();
     this.renderer.dispose();
     if (dom.parentNode === this.container) {

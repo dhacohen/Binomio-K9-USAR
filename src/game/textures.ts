@@ -914,3 +914,27 @@ export function createBarrierTapeTexture(): THREE.CanvasTexture {
   t.anisotropy = 4;
   return t;
 }
+
+/** Galvanised chain-link mesh, half a metre per repeat. */
+export function createChainLinkTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 256, 256);
+  g.strokeStyle = 'rgba(150,156,160,0.95)';
+  g.lineWidth = 3.4;
+  const n = 6, s = 256 / n;
+  for (let i = -n; i <= n * 2; i++) {
+    g.beginPath();
+    g.moveTo(i * s, 0);
+    g.lineTo(i * s + 256, 256);
+    g.moveTo(i * s, 0);
+    g.lineTo(i * s - 256, 256);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}

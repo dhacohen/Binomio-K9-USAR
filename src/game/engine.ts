@@ -311,7 +311,7 @@ export class SARGameEngine {
     this.scene.add(this.rimLight);
 
     // First-person handler rig attached to camera
-    this.handlerRig = new HandlerFirstPersonRig(this.camera);
+    this.handlerRig = new HandlerFirstPersonRig(this.camera, this.isSoftwareGl ? 0.0045 : this.isHandheld ? 0.0034 : 0.0026);
 
     this.precip = new Precipitation(this.isSoftwareGl ? 700 : this.isHandheld ? 1500 : 3200);
     this.scene.add(this.precip.group);
@@ -1954,11 +1954,7 @@ export class SARGameEngine {
     // Subtle idle animation on deployed 3D USAR team NPCs (scanning rubble, checking ICS tablet)
     if (this.world) {
       for (const npc of this.world.usarNpcs) {
-        npc.headGroup.rotation.y = Math.sin(this.elapsedTotal * 0.75 + npc.phaseOffset) * 0.28;
-        npc.armRight.rotation.x =
-          npc.role === 'ic' || npc.role === 'engineer'
-            ? -0.35 + Math.sin(this.elapsedTotal * 1.1 + npc.phaseOffset) * 0.14
-            : -0.18 + Math.sin(this.elapsedTotal * 0.9 + npc.phaseOffset) * 0.06;
+        npc.update(this.elapsedTotal);
       }
     }
 

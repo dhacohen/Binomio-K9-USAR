@@ -7,6 +7,7 @@ import {
 } from './data';
 import {
   createBarrierTapeTexture,
+  createChainLinkTexture,
   createDustPlumeTexture,
   createIcsBoardTexture,
   createSurfaceTextureSet,
@@ -1123,12 +1124,16 @@ export function buildDisasterWorld(
 
     // Compound perimeter fence posts & galvanized top rail
     const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.5, 6);
+    const fenceTex = createChainLinkTexture();
+    fenceTex.repeat.set(Math.round((2 * Math.PI * 26) / 0.5), 4);
+    disposables.push(fenceTex);
     const wireMat = new THREE.MeshStandardMaterial({
-      color: 0x4b5563,
+      map: fenceTex,
       roughness: 0.5,
-      metalness: 0.65,
+      metalness: 0.5,
       transparent: true,
-      opacity: 0.28,
+      alphaTest: 0.02,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
     const postCount = 24;
@@ -1435,7 +1440,7 @@ export function buildDisasterWorld(
     const paintMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2 });
     disposables.push(paintMat);
     const my = groundHeightAt(v.markingOffset[0], v.markingOffset[2]);
-    const panelH = v.markingOffset[1] + 0.55;
+    const panelH = Math.min(1.75, v.markingOffset[1] + 0.3);
     const holder = new THREE.Group();
     holder.position.set(v.markingOffset[0], my + panelH / 2 - 0.3, v.markingOffset[2]);
     holder.rotation.set(-0.1, v.markingRotationY, (rand() - 0.5) * 0.12, 'YXZ');
@@ -1641,14 +1646,21 @@ export function buildDisasterWorld(
   group.add(backdrop.mesh);
 
   // 7. Grounded extra realism details: corrugated roofing sheets, sandbags, & dry scrub tufts
-  const sheetGeo = new THREE.BoxGeometry(2.4, 0.04, 1.3);
+  // Corrugated zinc roofing, buckled where it fell
+  const sheetGeo = new THREE.BoxGeometry(2.4, 0.012, 1.3, 110, 1, 8);
+  const shp = sheetGeo.attributes.position;
+  for (let i = 0; i < shp.count; i++) {
+    const x = shp.getX(i), z = shp.getZ(i);
+    shp.setY(i, shp.getY(i) + Math.sin(x * 62) * 0.014 + 0.07 * Math.sin(z * 2.3 + x * 0.9) + 0.05 * Math.max(0, x - 0.6) * Math.cos(z * 3));
+  }
+  sheetGeo.computeVertexNormals();
   const sheetMat = new THREE.MeshStandardMaterial({ color: 0x626b73, roughness: 0.55, metalness: 0.68 });
   for (let i = 0; i < 6; i++) {
     const sm = new THREE.Mesh(sheetGeo, sheetMat);
     const sx = (rand() - 0.5) * 28;
     const sz = (rand() - 0.5) * 22;
-    sm.position.set(sx, groundHeightAt(sx, sz) + 0.18, sz);
-    sm.rotation.set((rand() - 0.5) * 0.35, rand() * Math.PI, (rand() - 0.5) * 0.35);
+    sm.position.set(sx, groundHeightAt(sx, sz) + 0.06, sz);
+    sm.rotation.set((rand() - 0.5) * 0.12, rand() * Math.PI, (rand() - 0.5) * 0.1);
     sm.castShadow = true;
     sm.receiveShadow = true;
     group.add(sm);

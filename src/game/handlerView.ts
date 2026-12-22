@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { createSprayCanTexture, createTacticalFabricTextureSet } from './textures';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildGripHand, buildSleeve, clothMaterial } from './gear';
+import { createSprayCanTexture } from './textures';
 
 /**
  * First-person handler tactical arms upgraded with ripstop PBR sleeves,
@@ -22,39 +24,17 @@ export class HandlerFirstPersonRig {
   private gestureType: 'none' | 'cast' | 'fan' | 'stay' | 'recall' = 'none';
   private gestureTimer = 0;
 
-  constructor(camera: THREE.PerspectiveCamera) {
+  constructor(camera: THREE.PerspectiveCamera, detail = 0.0028) {
     this.group = new THREE.Group();
     camera.add(this.group);
 
-    const fabricSet = createTacticalFabricTextureSet(0x232930, 4, 0.22);
-    const gloveSet = createTacticalFabricTextureSet(0x1f2226, 4, 0.14);
     const canTex = createSprayCanTexture(4);
-    this.disposables.push(
-      fabricSet.map,
-      fabricSet.bumpMap,
-      fabricSet.roughnessMap,
-      gloveSet.map,
-      gloveSet.bumpMap,
-      gloveSet.roughnessMap,
-      canTex
-    );
+    this.disposables.push(canTex);
 
-    const sleeveMat = new THREE.MeshStandardMaterial({
-      map: fabricSet.map,
-      bumpMap: fabricSet.bumpMap,
-      bumpScale: 0.035,
-      roughnessMap: fabricSet.roughnessMap,
-      roughness: 0.88,
-      metalness: 0.04,
-    });
+    const sleeveMat = clothMaterial({ scale: 11, bump: 0.9, dust: 0.1 });
     const cuffOrangeMat = new THREE.MeshStandardMaterial({ color: 0xe85d04, roughness: 0.62, metalness: 0.05 });
-    const gloveMat = new THREE.MeshStandardMaterial({
-      map: gloveSet.map,
-      bumpMap: gloveSet.bumpMap,
-      bumpScale: 0.04,
-      roughness: 0.82,
-      metalness: 0.08,
-    });
+    const gloveMat = clothMaterial({ roughness: 0.78, scale: 16, bump: 0.7, dust: 0.1 });
+    const padMat = clothMaterial({ roughness: 0.55, scale: 20, bump: 0.2, dust: 0.08 });
     const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x111316, roughness: 0.36, metalness: 0.35 });
     const canMat = new THREE.MeshStandardMaterial({ map: canTex, roughness: 0.38, metalness: 0.38 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xc2cbd4, roughness: 0.24, metalness: 0.88 });
@@ -74,6 +54,7 @@ export class HandlerFirstPersonRig {
       sleeveMat,
       cuffOrangeMat,
       gloveMat,
+      padMat,
       knuckleMat,
       canMat,
       metalMat,
@@ -82,47 +63,23 @@ export class HandlerFirstPersonRig {
       amberLedMat
     );
 
-    const buildGlovedHand = (side: -1 | 1): THREE.Group => {
-      const hg = new THREE.Group();
-      const palmGeo = new THREE.BoxGeometry(0.072, 0.06, 0.086);
-      const palm = new THREE.Mesh(palmGeo, gloveMat);
-      const knuckleGeo = new THREE.BoxGeometry(0.074, 0.018, 0.024);
-      const knuckle = new THREE.Mesh(knuckleGeo, knuckleMat);
-      knuckle.position.set(0, 0.03, -0.022);
-      const fingerGeo = new THREE.CapsuleGeometry(0.0095, 0.036, 4, 6);
-      fingerGeo.rotateX(Math.PI / 2 - 0.5);
-      for (let i = 0; i < 4; i++) {
-        const f = new THREE.Mesh(fingerGeo, gloveMat);
-        f.position.set(-0.024 + i * 0.016, -0.004, -0.048);
-        hg.add(f);
-      }
-      const thumbGeo = new THREE.CapsuleGeometry(0.011, 0.032, 4, 6);
-      thumbGeo.rotateZ(side * -0.55);
-      const thumb = new THREE.Mesh(thumbGeo, gloveMat);
-      thumb.position.set(side * -0.036, 0.012, -0.012);
-      hg.add(palm, knuckle, thumb);
-      this.disposables.push(palmGeo, knuckleGeo, fingerGeo, thumbGeo);
-      return hg;
+    const buildArm = (side: 1 | -1, R: number, press: number | null, at: THREE.Vector3): THREE.Group => {
+      const g = new THREE.Group();
+      g.position.copy(at);
+      const hand = buildGripHand(side, R, press, detail);
+      const sleeve = buildSleeve(
+        [side * (R + 0.04), -0.043, 0.088], [side * (R + 0.125), -0.21, 0.4], 0x39424c, detail * 1.7
+      );
+      g.add(new THREE.Mesh(hand.glove, gloveMat), new THREE.Mesh(hand.pads, padMat), new THREE.Mesh(sleeve, sleeveMat));
+      this.disposables.push(hand.glove, hand.pads, sleeve);
+      return g;
     };
 
     // RIGHT ARM: Labelled INSARAG Marking Paint Spray Can
     this.rightArm = new THREE.Group();
     this.rightArm.position.set(0.32, -0.34, -0.48);
 
-    const rSleeveGeo = new THREE.CylinderGeometry(0.05, 0.064, 0.36, 14);
-    rSleeveGeo.rotateX(Math.PI / 2);
-    const rSleeve = new THREE.Mesh(rSleeveGeo, sleeveMat);
-    rSleeve.position.set(0.05, -0.05, 0.16);
-    const rCuffGeo = new THREE.CylinderGeometry(0.053, 0.053, 0.036, 14);
-    rCuffGeo.rotateX(Math.PI / 2);
-    const rCuff = new THREE.Mesh(rCuffGeo, cuffOrangeMat);
-    rCuff.position.set(0.045, -0.04, 0.02);
-    const rBandGeo = new THREE.TorusGeometry(0.054, 0.006, 6, 14);
-    const rBand = new THREE.Mesh(rBandGeo, knuckleMat);
-    rBand.position.set(0.045, -0.04, 0.004);
-
-    const rHand = buildGlovedHand(1);
-    rHand.position.set(0.02, -0.015, -0.04);
+    const rHand = buildArm(1, 0.031, 0.112, new THREE.Vector3(0.01, 0.042, -0.055));
 
     // Spray can body + crimped steel dome + nozzle cap
     const canGeo = new THREE.CylinderGeometry(0.031, 0.031, 0.16, 18);
@@ -153,23 +110,16 @@ export class HandlerFirstPersonRig {
     this.sprayMist = new THREE.Mesh(mistGeo, this.sprayMistMat);
     this.sprayMist.position.set(0.01, 0.15, -0.28);
 
-    this.rightArm.add(rSleeve, rCuff, rBand, rHand, canBody, canRim, canTop, nozzle, this.sprayMist);
+    this.rightArm.add(rHand, canBody, canRim, canTop, nozzle, this.sprayMist);
     this.group.add(this.rightArm);
 
     // LEFT ARM: Tactical Radio Handset + GPS Wrist Computer
     this.leftArm = new THREE.Group();
     this.leftArm.position.set(-0.34, -0.36, -0.46);
 
-    const lSleeve = new THREE.Mesh(rSleeveGeo, sleeveMat);
-    lSleeve.position.set(-0.05, -0.05, 0.16);
-    const lCuff = new THREE.Mesh(rCuffGeo, cuffOrangeMat);
-    lCuff.position.set(-0.045, -0.04, 0.02);
-    const lBand = new THREE.Mesh(rBandGeo, knuckleMat);
-    lBand.position.set(-0.045, -0.04, 0.004);
-    const lHand = buildGlovedHand(-1);
-    lHand.position.set(-0.02, -0.01, -0.04);
+    const lHand = buildArm(-1, 0.027, null, new THREE.Vector3(-0.015, 0.018, -0.045));
 
-    const radioGeo = new THREE.BoxGeometry(0.056, 0.125, 0.034);
+    const radioGeo = new RoundedBoxGeometry(0.056, 0.125, 0.034, 3, 0.007);
     const radio = new THREE.Mesh(radioGeo, radioMat);
     radio.position.set(-0.015, 0.04, -0.045);
     radio.rotation.z = -0.14;
@@ -194,17 +144,17 @@ export class HandlerFirstPersonRig {
     const watchCaseGeo = new THREE.BoxGeometry(0.052, 0.018, 0.048);
     const watchScreenGeo = new THREE.PlaneGeometry(0.04, 0.036);
     const watchStrap = new THREE.Mesh(watchStrapGeo, knuckleMat);
-    watchStrap.position.set(-0.042, 0.01, 0.044);
+    watchStrap.position.set(-0.09, -0.034, 0.075);
+    watchStrap.visible = false;
     const watchCase = new THREE.Mesh(watchCaseGeo, radioMat);
-    watchCase.position.set(-0.042, 0.025, 0.044);
+    watchCase.position.set(-0.092, 0.004, 0.072);
+    watchCase.rotation.set(0.45, 0.2, 0.25);
     const watchScreen = new THREE.Mesh(watchScreenGeo, screenMat);
-    watchScreen.rotation.x = -Math.PI / 2;
-    watchScreen.position.set(-0.042, 0.035, 0.044);
+    watchScreen.position.set(-0.0945, 0.0131, 0.0676);
+    watchScreen.rotation.copy(watchCase.rotation);
+    watchScreen.rotateX(-Math.PI / 2);
 
     this.leftArm.add(
-      lSleeve,
-      lCuff,
-      lBand,
       lHand,
       radio,
       knob,
@@ -227,9 +177,6 @@ export class HandlerFirstPersonRig {
     this.headlamp.target = this.headlampTarget;
 
     this.disposables.push(
-      rSleeveGeo,
-      rCuffGeo,
-      rBandGeo,
       canGeo,
       canRimGeo,
       canTopGeo,
@@ -261,7 +208,7 @@ export class HandlerFirstPersonRig {
   }
 
   public setHeadlamp(on: boolean): void {
-    this.headlamp.intensity = on ? 7.2 : 0;
+    this.headlamp.intensity = on ? 46 : 0;
   }
 
   public update(dt: number, moveSpeed: number, crouching: boolean, timeSec: number, visible: boolean): void {

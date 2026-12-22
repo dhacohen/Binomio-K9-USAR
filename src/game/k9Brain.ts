@@ -52,10 +52,17 @@ export class K9Brain {
   private stuck = 0;
   private detour = 0;
   private detourSide = 1;
+  private peak = 0;
+  private peakX = 0;
+  private peakZ = 0;
+  private hot = 0; // remaining casts around the last strong contact
+  private hotX = 0;
+  private hotZ = 0;
 
   public reset(): void {
     this.visited.clear();
     this.wpAge = 99;
+    this.hot = 0;
     this.airCheck = 0;
     this.nextCheck = 4;
     this.beginTrack();
@@ -65,7 +72,18 @@ export class K9Brain {
     this.wpAge = 99;
   }
 
+  /** Lost the plume for good: remember where it was strongest and work that corner, upwind first. */
+  public leaveTrack(): void {
+    if (this.peak > 0) {
+      this.hotX = this.peakX;
+      this.hotZ = this.peakZ;
+      this.hot = 3;
+    }
+    this.wpAge = 99;
+  }
+
   public beginTrack(): void {
+    this.peak = 0;
     this.lost = 0;
     this.castT = 0;
     this.castN = 0;
@@ -123,6 +141,21 @@ export class K9Brain {
     const wl = Math.hypot(i.windX, i.windZ) || 1;
     const wx = i.windX / wl, wz = i.windZ / wl;
     const fx = -Math.sin(i.castYaw), fz = -Math.cos(i.castYaw);
+    if (this.hot > 0) {
+      this.hot -= 1;
+      for (let n = 0; n < 8; n++) {
+        const up = 1.5 + Math.random() * 6, side = (Math.random() - 0.5) * 8;
+        const x = this.hotX - wx * up + wz * side, z = this.hotZ - wz * up - wx * side;
+        const d = Math.hypot(x - i.x, z - i.z);
+        if (d < 2 || Math.hypot(x, z) > i.maxRadius - 1.5 || i.blocked(x, z)) continue;
+        if (Math.hypot(x - i.handlerX, z - i.handlerZ) > i.range * 1.5) continue;
+        this.wpX = x;
+        this.wpZ = z;
+        this.wpAge = 0;
+        this.bestD = 99;
+        return;
+      }
+    }
     for (let n = 0; n < 22; n++) {
       const a = i.castYaw + (Math.random() - 0.5) * 2.5;
       const r = 3.5 + Math.random() * (i.range - 3.5);
@@ -166,6 +199,7 @@ export class K9Brain {
       this.lost = 0;
       this.castT = 0;
       this.castN = 0;
+      if (here >= this.peak * 0.9) { this.peak = Math.max(this.peak, here); this.peakX = i.x; this.peakZ = i.z; }
       // Compare the air on either side of the nose
       const lx = Math.cos(i.yaw), lz = -Math.sin(i.yaw);
       const l = field.sample(nx + lx * 0.6, nz + lz * 0.6, sources).value;

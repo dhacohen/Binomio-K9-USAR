@@ -1611,7 +1611,7 @@ export class SARGameEngine {
           // The scent is gone: back to covering ground
           this.k9ActiveVictim = null;
           this.k9State = this.k9Command === 'fan_search' ? 'fan_searching' : 'searching';
-          this.brain.newCast();
+          this.brain.leaveTrack();
         }
       }
     } else if (this.k9State === 'searching' || this.k9State === 'fan_searching') {

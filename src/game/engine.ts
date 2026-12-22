@@ -302,8 +302,8 @@ export class SARGameEngine {
     sh.camera.far = 120;
     sh.camera.left = sh.camera.bottom = -this.shadowHalf;
     sh.camera.right = sh.camera.top = this.shadowHalf;
-    sh.bias = -0.0004;
-    sh.normalBias = 0.035;
+    sh.bias = -0.00012;
+    sh.normalBias = 0.012;
     sh.radius = 2.2;
     this.scene.add(this.sunLight);
 

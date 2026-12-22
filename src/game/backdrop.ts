@@ -110,8 +110,13 @@ export function buildBackdrop(url: string, arch: ScenarioSpec['visualArchetype']
     t.anisotropy = Math.max(1, Math.min(8, anisotropy));
     t.needsUpdate = true;
     uniforms.map.value = t;
-    uniforms.mask.value = skylineMask(t.image as CanvasImageSource, 688, 384);
-    mesh.visible = true;
+    try {
+      uniforms.mask.value = skylineMask(t.image as CanvasImageSource, 688, 384);
+      mesh.visible = true;
+    } catch {
+      // Without pixel access the horizon stays plain haze, and the game goes on
+      mesh.visible = false;
+    }
   });
   return {
     mesh,

@@ -945,7 +945,7 @@ export function buildDisasterWorld(
         }
       }
       const ny = groundHeightAt(nx, nz);
-      const npc = buildUsarTeamNpc(roleSpec, [nx, ny, nz], rotY + oyaw + Math.PI, idx * 1.4);
+      const npc = buildUsarTeamNpc(roleSpec, [nx, ny, nz], rotY + oyaw + Math.PI, idx * 1.4, quality.density < 0.8 ? 0.68 : 1);
       group.add(npc.group);
       usarNpcs.push(npc);
     });
@@ -1647,7 +1647,7 @@ export function buildDisasterWorld(
 
   // 7. Grounded extra realism details: corrugated roofing sheets, sandbags, & dry scrub tufts
   // Corrugated zinc roofing, buckled where it fell
-  const sheetGeo = new THREE.BoxGeometry(2.4, 0.012, 1.3, 110, 1, 8);
+  const sheetGeo = new THREE.BoxGeometry(2.4, 0.012, 1.3, 72, 1, 4);
   const shp = sheetGeo.attributes.position;
   for (let i = 0; i < shp.count; i++) {
     const x = shp.getX(i), z = shp.getZ(i);

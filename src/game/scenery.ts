@@ -267,9 +267,9 @@ export function buildGrass(
 }
 
 /** Sharp broken shard: a subdivided block cut by random planes, flat shaded. */
-function shardGeometry(seed: number, sx: number, sy: number, sz: number): THREE.BufferGeometry {
+function shardGeometry(seed: number, sx: number, sy: number, sz: number, detail = 1): THREE.BufferGeometry {
   const r = lcg(seed * 7919 + 13);
-  const g = new THREE.IcosahedronGeometry(1, 1);
+  const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   const planes: Array<[THREE.Vector3, number]> = [];
   for (let i = 0; i < 9; i++) planes.push([new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(), 0.45 + r() * 0.35]);
@@ -320,7 +320,7 @@ export function buildDebris(
 ): THREE.Group {
   const out = new THREE.Group();
   const shapes = [
-    shardGeometry(1, 1, 0.55, 0.8), shardGeometry(2, 1, 0.32, 0.9), shardGeometry(3, 0.8, 0.7, 0.7), shardGeometry(4, 1.2, 0.26, 0.6),
+    shardGeometry(1, 1, 0.55, 0.8), shardGeometry(2, 1, 0.32, 0.9, 0), shardGeometry(3, 0.8, 0.7, 0.7), shardGeometry(4, 1.2, 0.26, 0.6, 0),
   ];
   const d = new THREE.Object3D(), c = new THREE.Color();
   const place = (): [number, number, number] | null => {
@@ -356,7 +356,7 @@ export function buildDebris(
       im.setColorAt(k++, c.setRGB(b, b * (0.97 + rand() * 0.04), b * (0.92 + rand() * 0.08)));
     }
     im.count = k;
-    im.castShadow = true;
+    im.castShadow = density > 0.8;
     im.receiveShadow = true;
     im.computeBoundingSphere();
     out.add(im);
@@ -379,7 +379,7 @@ export function buildDebris(
       im.setColorAt(k++, c.copy(base).multiplyScalar(0.8 + rand() * 0.7));
     }
     im.count = k;
-    im.castShadow = true;
+    im.castShadow = density > 0.8;
     im.receiveShadow = true;
     im.computeBoundingSphere();
     out.add(im);

@@ -80,6 +80,8 @@ export class K9UnitModel {
   private readonly off = {} as Record<BoneName, THREE.Vector3>;
   private readonly dog: SculptedDog;
   private readonly furUniforms: FurUniforms;
+  private readonly shellGeo: THREE.InstancedBufferGeometry;
+  private readonly maxShells: number;
   private readonly beaconMat: THREE.MeshStandardMaterial;
   private readonly camLedMat: THREE.MeshStandardMaterial;
   private readonly tongue: THREE.Group;
@@ -173,6 +175,8 @@ export class K9UnitModel {
     shellGeo.index = dog.geometry.index;
     for (const name of Object.keys(dog.geometry.attributes)) shellGeo.setAttribute(name, dog.geometry.attributes[name]);
     shellGeo.instanceCount = quality.shells;
+    this.shellGeo = shellGeo;
+    this.maxShells = quality.shells;
     const furMat = createFurMaterial(quality.shells, true, this.furUniforms);
     const fur = new THREE.SkinnedMesh(shellGeo, furMat);
     fur.receiveShadow = true;
@@ -555,6 +559,13 @@ export class K9UnitModel {
 
   public setEnvironment(env: K9Environment): void {
     this.env = env;
+  }
+
+  /** Fewer hair layers as the dog gets farther away: same silhouette for a fraction of the work. */
+  public setViewDistance(metres: number): void {
+    const n = Math.max(3, Math.round(this.maxShells * Math.min(1, 2.4 / Math.max(metres, 0.1) + 0.12)));
+    this.shellGeo.instanceCount = n;
+    this.furUniforms.uShells.value = n;
   }
 
   /** Point (world space) the dog should look toward, or null to look where it is going. */

@@ -138,11 +138,9 @@ export function buildGripHand(side: 1 | -1, R: number, press: number | null, ste
   const cuffA: P3 = [side * (R + 0.034), -0.03, 0.064], cuffB: P3 = [side * (R + 0.046), -0.054, 0.108];
   const cuff = capsule(cuffA, cuffB, 0.0275, 0.0345);
   const strap = capsule([side * (R + 0.032), -0.026, 0.057], [side * (R + 0.0345), -0.031, 0.067], 0.0295, 0.0295);
+  const digits = blend(0.006, blend(0.007, blend(0.012, palm, thumb), ...fingers), cuff);
   let hand: Field = (x, y, z) => {
-    let d = palm(x, y, z);
-    for (const f of fingers) d = smin(d, f(x, y, z), 0.007);
-    d = smin(d, thumb(x, y, z), 0.012);
-    d = smin(d, cuff(x, y, z), 0.006);
+    const d = digits(x, y, z);
     return smin(d, strap(x, y, z), 0.0015);
   };
   // Fingers stay separate from each other: a groove runs between them

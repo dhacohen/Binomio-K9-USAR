@@ -2,7 +2,11 @@ import * as THREE from 'three';
 
 /** Small signed-distance modelling kit: blend volumes, cut, displace, then mesh the surface once. */
 
-export type Field = (x: number, y: number, z: number) => number;
+export interface Field {
+  (x: number, y: number, z: number): number;
+  /** Bounding sphere [x, y, z, radius]; lets blends skip volumes that cannot matter. */
+  b?: [number, number, number, number];
+}
 export type P3 = readonly [number, number, number];
 
 export const smin = (a: number, b: number, k: number): number => {
@@ -15,16 +19,18 @@ export const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k
 export function capsule(a: P3, b: P3, ra: number, rb: number, flatX = 1): Field {
   const bx = (b[0] - a[0]) / flatX, by = b[1] - a[1], bz = b[2] - a[2];
   const l2 = bx * bx + by * by + bz * bz || 1e-9;
-  return (x, y, z) => {
+  const f: Field = (x, y, z) => {
     const px = (x - a[0]) / flatX, py = y - a[1], pz = z - a[2];
     const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / l2));
     return (Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t)) * Math.min(1, flatX);
   };
+  f.b = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 2 + Math.max(ra, rb) * Math.max(1, flatX)];
+  return f;
 }
 
 export function ellipsoid(c: P3, r: P3, pitch = 0): Field {
   const co = Math.cos(pitch), si = Math.sin(pitch), m = Math.min(r[0], r[1], r[2]);
-  return (x, y, z) => {
+  const f: Field = (x, y, z) => {
     const dx = x - c[0], dy = y - c[1], dz = z - c[2];
     const ey = dy * co + dz * si, ez = -dy * si + dz * co;
     const ux = dx / r[0], uy = ey / r[1], uz = ez / r[2];
@@ -32,25 +38,45 @@ export function ellipsoid(c: P3, r: P3, pitch = 0): Field {
     const k1 = Math.sqrt((ux / r[0]) ** 2 + (uy / r[1]) ** 2 + (uz / r[2]) ** 2);
     return k1 < 1e-6 ? -m : (k0 * (k0 - 1)) / k1;
   };
+  f.b = [c[0], c[1], c[2], Math.max(r[0], r[1], r[2])];
+  return f;
 }
 
 export function box(c: P3, h: P3, round: number, yaw = 0, pitch = 0): Field {
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  return (x, y, z) => {
+  const f: Field = (x, y, z) => {
     const dx = x - c[0], dy = y - c[1], dz = z - c[2];
     const rx = dx * cy - dz * sy, rz0 = dx * sy + dz * cy;
     const ry = dy * cp + rz0 * sp, rz = -dy * sp + rz0 * cp;
     const qx = Math.abs(rx) - h[0] + round, qy = Math.abs(ry) - h[1] + round, qz = Math.abs(rz) - h[2] + round;
     return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - round;
   };
+  f.b = [c[0], c[1], c[2], Math.hypot(h[0], h[1], h[2])];
+  return f;
 }
 
 export function blend(k: number, ...f: Field[]): Field {
-  return (x, y, z) => {
+  const n = f.length;
+  const out: Field = (x, y, z) => {
     let d = f[0](x, y, z);
-    for (let i = 1; i < f.length; i++) d = smin(d, f[i](x, y, z), k);
+    for (let i = 1; i < n; i++) {
+      const g = f[i], b = g.b;
+      if (b) {
+        // Too far to reach the current surface even with the blend radius
+        const m = d + k + b[3];
+        const q = (x - b[0]) * (x - b[0]) + (y - b[1]) * (y - b[1]) + (z - b[2]) * (z - b[2]);
+        if (m <= 0 || q > m * m) continue;
+      }
+      d = smin(d, g(x, y, z), k);
+    }
     return d;
   };
+  if (f.every((g) => g.b)) {
+    const c = [0, 0, 0];
+    for (const g of f) for (let a = 0; a < 3; a++) c[a] += g.b![a] / n;
+    out.b = [c[0], c[1], c[2], Math.max(...f.map((g) => Math.hypot(g.b![0] - c[0], g.b![1] - c[1], g.b![2] - c[2]) + g.b![3])) + k * 0.25];
+  }
+  return out;
 }
 
 /** Chain of capsules through the points, for limbs and fingers. */
@@ -113,7 +139,8 @@ export function meshField(f: Field, min: P3, max: P3, step: number, slack = 1.35
   const e = step * 0.6;
   for (let n = 0; n < pos.length; n += 3) {
     const x = pos[n], y = pos[n + 1], z = pos[n + 2];
-    const gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e);
+    const a = f(x + e, y - e, z - e), b = f(x - e, y - e, z + e), h = f(x - e, y + e, z - e), g = f(x + e, y + e, z + e);
+    const gx = a - b - h + g, gy = -a - b + h + g, gz = -a + b - h + g;
     const l = Math.hypot(gx, gy, gz) || 1;
     nor[n] = gx / l; nor[n + 1] = gy / l; nor[n + 2] = gz / l;
   }

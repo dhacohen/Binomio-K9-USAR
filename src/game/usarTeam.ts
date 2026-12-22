@@ -143,7 +143,7 @@ function buildBody(pose: Pose, step: number): Meshes {
   const jacket = folds((x, y, z) => Math.max(jacketBase(x, y, z), 0.93 - y, y - 1.545 + Math.max(0, z) * 0.35), 0.0066, [...creases, [[0, 1.0, 0.05], 0.12]]);
   cloth.push(tint(meshField(jacket, [-0.46, 0.86, -0.2], [0.46, 1.58, 0.36], step), NAVY));
   for (const g of gloves) {
-    cloth.push(tint(meshField(g.f, [g.w[0] - 0.2, g.w[1] - 0.2, g.w[2] - 0.12], [g.w[0] + 0.2, g.w[1] + 0.19, g.w[2] + 0.2], step * 0.55), GLOVE));
+    cloth.push(tint(meshField(g.f, [g.w[0] - 0.2, g.w[1] - 0.2, g.w[2] - 0.12], [g.w[0] + 0.2, g.w[1] + 0.19, g.w[2] + 0.2], 0.0092), GLOVE));
   }
   // Neck gaiter
   cloth.push(tint(meshField(folds(capsule([0, 1.47, -0.004], [0, 1.545, 0.01], 0.071, 0.064), 0.003, [[[0, 1.5, 0.05], 0.1]]), [-0.1, 1.4, -0.1], [0.1, 1.63, 0.1], step * 0.7), 0x20252b));
@@ -373,7 +373,7 @@ export function buildUsarTeamNpc(
   group.add(shadow);
 
   const pose = POSE_BY_ROLE[spec.role] ?? 'relaxed';
-  const step = 0.0115 / Math.sqrt(detail);
+  const step = 0.0165 / detail;
   const body = buildBody(pose, step);
   const art = vestArt(spec.vestColor, BACK_LABEL[spec.role] ?? 'RESCATE');
   const clothMat = clothMaterial({ scale: 8, bump: 0.8, dust: 0.17 });
@@ -392,7 +392,7 @@ export function buildUsarTeamNpc(
   mesh(body.hard, hardMat, upper);
   group.add(upper);
 
-  const head = buildHead(0.0052);
+  const head = buildHead(0.0062 / detail);
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.545, 0.006);
   const skinTone = SKINS[(spec.id.charCodeAt(0) + spec.id.charCodeAt(spec.id.length - 1)) % SKINS.length];

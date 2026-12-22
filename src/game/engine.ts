@@ -121,6 +121,7 @@ export class SARGameEngine {
   private readonly voidGlow = new THREE.PointLight(0xdbeafe, 0, 5.2, 1.8);
   private envBakes: number[] = [];
   private curHaze = 0.4;
+  private shadowTick = false;
   private skyLight = new THREE.Color(1, 1, 1);
   private readonly chalkPoints: THREE.Points;
   private readonly chalkMat: THREE.PointsMaterial;
@@ -250,7 +251,7 @@ export class SARGameEngine {
     this.k9Quality = this.isSoftwareGl
       ? { detail: 0.7, shells: 5 }
       : this.isHandheld
-        ? { detail: 0.82, shells: 9 }
+        ? { detail: 0.78, shells: 8 }
         : { detail: 1, shells: 16 };
     this.maxPixelRatio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, this.isHandheld ? 1.6 : 2);
     this.pixelRatio = this.maxPixelRatio;
@@ -1991,6 +1992,17 @@ export class SARGameEngine {
     this.sunLight.position.copy(_vecB).addScaledVector(SUN_DIR, 52);
     this.sunLight.target.position.copy(_vecB);
     this.sunLight.target.updateMatrixWorld();
+
+    // Phones refresh shadows every other frame
+    if (this.isHandheld) {
+      this.shadowTick = !this.shadowTick;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = this.shadowTick;
+    }
+
+    this.k9?.setViewDistance(
+      this.phase === 'playing' && this.cameraMode === 'k9_cam' ? 0 : this.camera.position.distanceTo(this.k9Pos)
+    );
 
     // Update & render active camera (Handler first-person OR K9 Harness Camera!)
     if (this.phase === 'playing' && this.cameraMode === 'k9_cam' && this.k9) {

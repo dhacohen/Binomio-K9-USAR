@@ -1971,7 +1971,7 @@ export class SARGameEngine {
           this.voidGlow.position.set(n.spec.position[0], this.world.groundHeightAt(n.spec.position[0], n.spec.position[2]) + 0.42, n.spec.position[2] - 0.4);
         }
       }
-      this.voidGlow.intensity = best < Infinity ? 2.4 : 0;
+      this.voidGlow.intensity = best < Infinity ? 1.1 : 0;
     }
 
     // Keep shadow map centered around action

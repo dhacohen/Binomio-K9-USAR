@@ -104,19 +104,19 @@ function paint(fn: (i: number, x: number, y: number, out: { c: RGB; h: number; r
 }
 
 function generate(type: NaturalSurface): { color: ImageData; bump: ImageData; rough: ImageData } {
-  const big = fbmField(4, 5, 11), mid = fbmField(16, 5, 23), fine = fbmField(96, 3, 37);
+  const big = fbmField(4, 5, 11), slow = fbmField(3, 2, 61), mid = fbmField(16, 5, 23), fine = fbmField(96, 3, 37);
   const L = (a: RGB, b: RGB, t: number, o: RGB) => { o[0] = mix(a[0], b[0], t); o[1] = mix(a[1], b[1], t); o[2] = mix(a[2], b[2], t); };
   const M = (o: RGB, s: number) => { o[0] *= s; o[1] *= s; o[2] *= s; };
   const T = (o: RGB, b: RGB, t: number) => { o[0] = mix(o[0], b[0], t); o[1] = mix(o[1], b[1], t); o[2] = mix(o[2], b[2], t); };
 
   if (type === 'asphalt') {
-    const agg = cellField(88, 5), crack = cellField(5, 9, 1), grit = cellField(34, 15);
+    const agg = cellField(88, 5), grit = cellField(34, 15);
     return paint((i, _x, _y, o) => {
       const s = 1 - sstep(0.18, 0.5, agg.f1[i]);
       L([0.33, 0.325, 0.31], [0.43, 0.42, 0.4], mid[i], o.c);
       T(o.c, [0.53, 0.52, 0.49], s * agg.id[i] * 0.32);
-      const w = crack.edge[i] + (mid[i] - 0.5) * 0.16;
-      const ck = (1 - sstep(0.008, 0.035, w)) * sstep(0.54, 0.64, big[i]);
+      // Wandering hairline cracks that fade in and out
+      const ck = (1 - sstep(0, 0.006, Math.abs(slow[i] - 0.5 + (mid[i] - 0.5) * 0.09))) * sstep(0.42, 0.56, big[i]) * 0.8;
       const dust = sstep(0.42, 0.68, big[i] * 0.65 + mid[i] * 0.35);
       T(o.c, [0.62, 0.575, 0.5], dust * 0.7);
       const st = (grit.id[i] > 0.72 ? 1 - sstep(0.16, 0.3, grit.f1[i]) : 0) * sstep(0.35, 0.55, big[i]);
@@ -196,18 +196,18 @@ function generate(type: NaturalSurface): { color: ImageData; bump: ImageData; ro
       L([0.36, 0.365, 0.37], [0.56, 0.56, 0.55], mid[i], o.c);
       T(o.c, s.id[i] > 0.7 ? [0.74, 0.73, 0.71] : s.id[i] < 0.22 ? [0.15, 0.15, 0.16] : [0.48, 0.47, 0.46], (1 - sstep(0.2, 0.5, s.f1[i])) * 0.55);
       T(o.c, [0.33, 0.35, 0.24], sstep(0.58, 0.72, big[i]) * 0.45);
-      const ck = 1 - sstep(0.01, 0.05, fr.edge[i] + (mid[i] - 0.5) * 0.18);
+      const ck = (1 - sstep(0.01, 0.045, fr.edge[i] + (mid[i] - 0.5) * 0.5)) * 0.55 * sstep(0.35, 0.6, mid[i]);
       M(o.c, (0.86 + fine[i] * 0.28) * (1 - ck * 0.55));
       o.h = 0.4 + mid[i] * 0.35 + fine[i] * 0.12 - ck * 0.35;
       o.r = 0.88;
     });
   }
   // concrete
-  const pit = cellField(64, 51), ck1 = cellField(5, 53, 1);
+  const pit = cellField(64, 51);
   return paint((i, x, _y, o) => {
     L([0.46, 0.45, 0.43], [0.64, 0.63, 0.6], mid[i] * 0.5 + big[i] * 0.5, o.c);
-    const p = pit.id[i] > 0.8 ? 1 - sstep(0.08, 0.2, pit.f1[i]) : 0;
-    const c = (1 - sstep(0.006, 0.026, ck1.edge[i] + (mid[i] - 0.5) * 0.12)) * sstep(0.45, 0.55, big[i]);
+    const p = pit.id[i] > 0.9 ? 1 - sstep(0.08, 0.2, pit.f1[i]) : 0;
+    const c = (1 - sstep(0, 0.0045, Math.abs(slow[i] - 0.5 + (mid[i] - 0.5) * 0.08))) * sstep(0.4, 0.56, big[i]) * 0.85;
     const seam = 1 - sstep(0, 0.008, Math.abs((x / SIZE) % 0.5 - 0.25));
     T(o.c, [0.44, 0.3, 0.2], sstep(0.62, 0.78, big[i]) * 0.3);
     M(o.c, (0.86 + fine[i] * 0.28) * (1 - p * 0.45) * (1 - c * 0.6) * (1 - seam * 0.12));

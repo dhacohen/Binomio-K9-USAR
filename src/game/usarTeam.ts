@@ -460,3 +460,91 @@ export function buildUsarTeamNpc(
     },
   };
 }
+
+interface SurvivorMeshes { shirt: THREE.BufferGeometry; trousers: THREE.BufferGeometry; skin: THREE.BufferGeometry; hair: THREE.BufferGeometry; eyes: THREE.BufferGeometry; shoes: THREE.BufferGeometry }
+let survivorCache: SurvivorMeshes | null = null;
+
+function bareHand(w: P3, dir: P3, up: P3): Field {
+  const d = new THREE.Vector3(...dir).normalize(), n = new THREE.Vector3(...up);
+  n.addScaledVector(d, -n.dot(d)).normalize();
+  const a = new THREE.Vector3().crossVectors(d, n);
+  const P = (f: number, s: number, h: number): P3 => [w[0] + d.x * f + a.x * s + n.x * h, w[1] + d.y * f + a.y * s + n.y * h, w[2] + d.z * f + a.z * s + n.z * h];
+  const parts: Field[] = [limb(0.01, [P(-0.06, 0, 0), P(0, 0, 0), P(0.045, 0, 0)], [0.029, 0.023, 0.025]), capsule(P(0.03, -0.018, 0), P(0.075, -0.02, 0), 0.018, 0.0145), capsule(P(0.03, 0.018, 0), P(0.075, 0.02, 0), 0.018, 0.0145)];
+  for (let i = 0; i < 4; i++) {
+    const s = 0.03 - i * 0.02;
+    parts.push(limb(0.003, [P(0.08, s, 0), P(0.112, s, -0.008), P(0.13, s * 0.95, -0.03)], [0.0098, 0.0092, 0.0078]));
+  }
+  parts.push(limb(0.004, [P(0.02, 0.026, -0.004), P(0.055, 0.047, -0.014), P(0.08, 0.044, -0.03)], [0.013, 0.0108, 0.009]));
+  return blend(0.007, ...parts);
+}
+
+/** A trapped person lying propped against the rubble, one hand holding up a phone. */
+function buildSurvivorMeshes(): SurvivorMeshes {
+  if (survivorCache) return survivorCache;
+  const step = 0.0125;
+  const chest = blend(0.08, ellipsoid([-0.29, 0.185, 0], [0.19, 0.115, 0.165]), ellipsoid([-0.02, 0.15, 0], [0.18, 0.105, 0.15]), capsule([-0.41, 0.215, -0.13], [-0.41, 0.225, 0.13], 0.064, 0.064), capsule([-0.42, 0.22, 0], [-0.5, 0.255, 0.01], 0.07, 0.06));
+  const wr: P3 = [-0.25, 0.395, 0.4], wl: P3 = [0.0, 0.285, 0.055];
+  const arms = [
+    limb(0.02, [[-0.41, 0.225, 0.155], [-0.29, 0.17, 0.27], [-0.2, 0.17, 0.36], [-0.232, 0.31, 0.388]], [0.062, 0.054, 0.049, 0.04]),
+    limb(0.02, [[-0.41, 0.21, -0.155], [-0.27, 0.25, -0.2], [-0.16, 0.3, -0.16], [-0.045, 0.292, 0.0]], [0.062, 0.054, 0.048, 0.039]),
+  ];
+  const shirtF = folds((x, y, z) => Math.max(smin(chest(x, y, z), smin(arms[0](x, y, z), arms[1](x, y, z), 0.01), 0.03), x - 0.13), 0.0055, [[[-0.24, 0.18, 0.3], 0.1], [[-0.16, 0.3, -0.16], 0.1], [[0.02, 0.2, 0.05], 0.13]]);
+  const shirt = tint(meshField(shirtF, [-0.58, 0.0, -0.3], [0.2, 0.42, 0.5], step), 0xffffff);
+  const legs = [
+    limb(0.05, [[0.1, 0.13, 0.085], [0.28, 0.27, 0.12], [0.47, 0.385, 0.14], [0.59, 0.24, 0.15], [0.7, 0.1, 0.155]], [0.095, 0.083, 0.066, 0.063, 0.05]),
+    limb(0.05, [[0.1, 0.12, -0.085], [0.3, 0.16, -0.11], [0.52, 0.2, -0.12], [0.7, 0.145, -0.1], [0.86, 0.085, -0.08]], [0.095, 0.084, 0.066, 0.063, 0.05]),
+  ];
+  const troF = folds(blend(0.05, ellipsoid([0.07, 0.14, 0], [0.13, 0.105, 0.155]), ...legs), 0.006, [[[0.47, 0.36, 0.14], 0.1], [[0.52, 0.2, -0.12], 0.1], [[0.12, 0.17, 0.05], 0.12]]);
+  const trousers = tint(meshField(troF, [-0.1, -0.02, -0.26], [0.95, 0.5, 0.28], step), 0xffffff);
+  const shoes = tint(meshField(blend(0, limb(0.02, [[0.715, 0.085, 0.155], [0.76, 0.05, 0.16], [0.86, 0.075, 0.175]], [0.047, 0.044, 0.038]), limb(0.02, [[0.88, 0.075, -0.078], [0.93, 0.07, -0.07], [0.95, 0.17, -0.05]], [0.047, 0.046, 0.038])), [0.62, -0.02, -0.18], [1.03, 0.25, 0.26], 0.011), 0xffffff);
+  const head = buildHead(0.0062);
+  // Skull base at the neck, crown toward -x, face turned to the opening
+  const up = new THREE.Vector3(-0.78, 0.55, 0.05).normalize();
+  const fwd = new THREE.Vector3(0.18, 0.42, 0.9);
+  fwd.addScaledVector(up, -fwd.dot(up)).normalize();
+  const m = new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, fwd), up, fwd).setPosition(-0.515, 0.262, 0.012);
+  const headSkin = head.skin.clone().applyMatrix4(m), eyes = head.eyes.clone().applyMatrix4(m);
+  const hands = tint(meshField(blend(0, bareHand(wr, [-0.08, 0.95, 0.12], [0.1, 0.1, -1]), bareHand(wl, [0.62, -0.1, 0.72], [0.1, 1, 0.1])), [-0.4, 0.15, -0.05], [0.18, 0.58, 0.5], 0.0082), 0xffffff);
+  const hairF: Field = (x, y, z) => {
+    const shell = ellipsoid([0, 0.118, -0.018], [0.083, 0.099, 0.1])(x, y, z) + (Math.sin(x * 160 + z * 60) + Math.sin(y * 130 + x * 90)) * 0.0011;
+    return smax(shell, Math.max(0.0, z - 0.0) * 1.3 + 0.085 - y - Math.max(0, -z) * 1.15, 0.006);
+  };
+  const hair = tint(meshField(hairF, [-0.11, -0.02, -0.14], [0.11, 0.24, 0.12], 0.0075), 0xffffff).applyMatrix4(m);
+  survivorCache = { shirt, trousers, skin: mergeAll([headSkin, hands]), hair, eyes, shoes };
+  return survivorCache;
+}
+
+export function buildSurvivor(seed: number, disposables: Array<{ dispose: () => void }>): THREE.Group {
+  const g = new THREE.Group();
+  const s = buildSurvivorMeshes();
+  const pick = <T>(a: T[], k: number): T => a[Math.abs(Math.floor(seed * 7.3 + k * 3.7)) % a.length];
+  const cloth = (c: number) => { const m = clothMaterial({ scale: 9, bump: 0.7, dust: 0.34 }); m.color.setHex(c); return m; };
+  const skin = new THREE.MeshStandardMaterial({ color: pick(SKINS, 1), vertexColors: true, roughness: 0.78 });
+  // Pulverised concrete settles on skin and hair too
+  skin.color.lerp(new THREE.Color(0x9a9082), 0.28);
+  const hairM = new THREE.MeshStandardMaterial({ color: new THREE.Color(pick([0x1c1512, 0x2c1e15, 0x4a3524], 2)).lerp(new THREE.Color(0x8d8578), 0.3), vertexColors: true, roughness: 0.95 });
+  const eyeM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15 });
+  const parts: Array<[THREE.BufferGeometry, THREE.Material]> = [
+    [s.shirt, cloth(pick([0x7f93ab, 0xa8553f, 0x8d8f6a, 0xb7b0a2], 0))], [s.trousers, cloth(pick([0x3c475a, 0x57503f, 0x35373b], 1))],
+    [s.shoes, cloth(0x4a4038)], [s.skin, skin], [s.hair, hairM], [s.eyes, eyeM],
+  ];
+  for (const [geo, mat] of parts) {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+    disposables.push(mat);
+  }
+  const phoneGeo = new THREE.BoxGeometry(0.074, 0.15, 0.009);
+  const phoneMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.3 });
+  const glowGeo = new THREE.PlaneGeometry(0.066, 0.138);
+  const glowMat = new THREE.MeshStandardMaterial({ color: 0xdfeeff, emissive: 0xcfe4ff, emissiveIntensity: 1.1 });
+  const phone = new THREE.Mesh(phoneGeo, phoneMat), glow = new THREE.Mesh(glowGeo, glowMat);
+  glow.position.z = 0.0052;
+  phone.add(glow);
+  phone.position.set(-0.262, 0.49, 0.386);
+  phone.rotation.set(-0.2, 0.15, 0.08);
+  g.add(phone);
+  disposables.push(phoneGeo, phoneMat, glowGeo, glowMat);
+  return g;
+}

@@ -11,14 +11,12 @@ import {
   createDustPlumeTexture,
   createIcsBoardTexture,
   createSurfaceTextureSet,
-  createTacticalFabricTextureSet,
-  createTacticalFaceTexture,
 } from './textures';
 import { applyWorldSurface, createNaturalSurface } from './surfaces';
 import { batchStatic, buildBoulderGeometry, buildCityBlocks, buildDebris, buildGrass, buildHeapGeometry, buildTrees, RubbleHeap, TreePlacement } from './scenery';
 import { buildBackdrop, BackdropHandle } from './backdrop';
 import { ScenarioSpec, UsarTeamLevel, VictimSpec } from './types';
-import { buildUsarTeamNpc, UsarNpcHandle } from './usarTeam';
+import { buildSurvivor, buildUsarTeamNpc, UsarNpcHandle } from './usarTeam';
 
 function seededRand(seed: number): () => number {
   let s = seed % 2147483647;
@@ -313,6 +311,45 @@ export function buildDisasterWorld(
     return geo;
   };
 
+  /** A slab that covers a trapped person is held up by broken piers, leaving the void people survive in. */
+  const restOverVoids = (m: THREE.Mesh, w: number, h: number, d: number): void => {
+    if (Math.min(w, d) < 2.5 || h > 1.5) return;
+    m.updateMatrix();
+    const inv = m.matrix.clone().invert();
+    const p = new THREE.Vector3();
+    let lift = 0;
+    const under: THREE.Vector3[] = [];
+    for (const v of scenario.victims) {
+      if (!v.isLive) continue;
+      const floor = groundHeightAt(v.position[0], v.position[2]);
+      let covers = false;
+      for (const [ox, oz] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.2], [0, -1.6], [1.3, 1.2], [-1.3, 1.2]]) {
+        p.set(v.position[0] + ox, floor + 1.45, v.position[2] + oz).applyMatrix4(inv);
+        if (Math.abs(p.x) > w / 2 || Math.abs(p.z) > d / 2) continue;
+        covers = true;
+        lift = Math.max(lift, p.y + h / 2);
+      }
+      if (covers) under.push(new THREE.Vector3(v.position[0], 0, v.position[2]));
+    }
+    if (!under.length || lift <= 0) return;
+    m.position.y += lift;
+    m.updateMatrix();
+    for (const sx of [-0.36, 0.36]) for (const sz of [-0.34, 0.34]) {
+      p.set(sx * w, -h / 2, sz * d).applyMatrix4(m.matrix);
+      if (under.some((u) => Math.hypot(u.x - p.x, u.z - p.z) < 1.9)) continue;
+      const g0 = groundHeightAt(p.x, p.z), tall = p.y - g0 + 0.35;
+      if (tall < 0.3) continue;
+      const pg = createFracturedSlabGeo(0.75 + rand() * 0.5, tall, 0.6 + rand() * 0.4, (slabSeedCounter += 2.9), 0.2);
+      const pier = new THREE.Mesh(pg, rand() < 0.5 ? rubbleMat : darkSlabMat);
+      pier.position.set(p.x, g0 + tall / 2 - 0.15, p.z);
+      pier.rotation.set((rand() - 0.5) * 0.16, rand() * 3, (rand() - 0.5) * 0.16);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      group.add(pier);
+      disposables.push(pg);
+    }
+  };
+
   // Helper to place grounded slab / rubble block with optional fracture & collision
   let slabSeedCounter = hashScenarioSeed(scenario.id) % 500;
   const addSlab = (
@@ -337,6 +374,7 @@ export function buildDisasterWorld(
     const gy = groundHeightAt(x, z);
     m.position.set(x, gy + h * 0.44 + yBoost, z);
     m.rotation.set(rx, ry, rz);
+    restOverVoids(m, w, h, d);
     m.castShadow = true;
     m.receiveShadow = true;
     group.add(m);
@@ -1030,6 +1068,8 @@ export function buildDisasterWorld(
     wall(w / 2, 0, d, Math.PI / 2);
   };
 
+  const culverts: Array<[number, number, number]> = [[-7.5, 1.8, 0.12], [-11.5, -4.5, 0.65], [1.2, -9.8, 0.0]];
+
   // 2. Archetype-specific hero structures & natural enclosing perimeters
   if (arch === 'training') {
     // === CAMPO DE ENTRENAMIENTO ACECC ARGENTINA / IRO ===
@@ -1068,12 +1108,7 @@ export function buildDisasterWorld(
       }),
       { ...blockOpts, dust: 0.3 }
     );
-    const pipePositions: Array<[number, number, number]> = [
-      [-7.5, 1.8, 0.12],
-      [-11.5, -4.5, 0.65],
-      [1.2, -9.8, 0.0],
-    ];
-    pipePositions.forEach(([px, pz, ry]) => {
+    culverts.forEach(([px, pz, ry]) => {
       const m = new THREE.Mesh(pipeGeo, pipeMat);
       m.position.set(px, groundHeightAt(px, pz) + 0.86, pz);
       m.rotation.y = ry;
@@ -1272,6 +1307,7 @@ export function buildDisasterWorld(
       [-4.8, 9.2, 0.6, 1.15],
     ];
     beamCoords.forEach(([bx, bz, rx, ry]) => {
+      if (scenario.victims.some((v) => Math.hypot(v.position[0] - bx, v.position[2] - bz) < 3.1)) return;
       const m = new THREE.Mesh(beamGeo, woodMat);
       m.position.set(bx, groundHeightAt(bx, bz) + 0.95, bz);
       m.rotation.set(rx, ry, 0.35);
@@ -1311,6 +1347,15 @@ export function buildDisasterWorld(
       [14.2, 7.8, 1.8],
       [-6.5, -9.0, 1.05],
     ];
+    // Boulders come to rest beside the voids, never through them
+    for (const b of heroBoulders) for (const v of scenario.victims) {
+      const dx = b[0] - v.position[0], dz = b[1] - v.position[2], gap = Math.hypot(dx, dz), need = b[2] * 1.75 + 1.7;
+      if (gap < need) {
+        const ang = gap < 0.05 ? 2.2 : Math.atan2(dz, dx);
+        b[0] = v.position[0] + Math.cos(ang) * need;
+        b[1] = v.position[2] + Math.sin(ang) * need;
+      }
+    }
     heroBoulders.forEach(([bx, bz, sc], bi) => {
       const m = new THREE.Mesh(boulderGeos[bi % 3], bi % 2 ? darkSlabMat : rubbleMat);
       m.position.set(bx, groundHeightAt(bx, bz) + sc * 0.72, bz);
@@ -1338,9 +1383,9 @@ export function buildDisasterWorld(
 
   // 3. Rubble: mounds that seat every collapse plus loose debris from fists to furniture
   for (const v of scenario.victims) if (arch !== 'training') heaps.push({ x: v.position[0], z: v.position[2] - 0.6, r: 3.1 });
-  const heapGeo = buildHeapGeometry(heaps, groundHeightAt, rand);
+  const heapGeo = buildHeapGeometry(heaps, groundHeightAt, rand, scenario.victims.map((v) => [v.position[0], v.position[2]]));
   if (heapGeo) {
-    const heapMesh = new THREE.Mesh(heapGeo, rubbleMat);
+    const heapMesh = new THREE.Mesh(heapGeo, arch === 'urban' || arch === 'training' ? rubbleMat : groundMat);
     heapMesh.receiveShadow = true;
     group.add(heapMesh);
     disposables.push(heapGeo);
@@ -1421,8 +1466,9 @@ export function buildDisasterWorld(
   }
 
   // 5. Victim Void Sites + Live Diegetic INSARAG Marking Boards
-  const paintGeo = new THREE.PlaneGeometry(1.3, 1.3);
-  const flagGeo = new THREE.SphereGeometry(0.11, 10, 10);
+  const paintGeo = new THREE.PlaneGeometry(1.02, 1.02);
+  const flagGeo = new THREE.CapsuleGeometry(0.022, 0.15, 4, 10);
+  flagGeo.rotateZ(1.35);
   disposables.push(paintGeo, flagGeo);
 
   for (const v of scenario.victims) {
@@ -1449,7 +1495,7 @@ export function buildDisasterWorld(
     panel.castShadow = true;
     panel.receiveShadow = true;
     const board = new THREE.Mesh(paintGeo, paintMat);
-    board.position.set(0, panelH / 2 - 0.86, 0.125);
+    board.position.set(0, panelH / 2 - 0.62, 0.125);
     board.visible = false;
     holder.add(panel, board);
     group.add(holder);
@@ -1464,7 +1510,10 @@ export function buildDisasterWorld(
     });
     disposables.push(beaconMat);
     const beacon = new THREE.Mesh(flagGeo, beaconMat);
-    beacon.position.set(v.position[0], gy + 0.32, v.position[2]);
+    // A light stick on the lip of the void, where a rescuer would leave it
+    beacon.position.set(
+      v.position[0] + Math.sin(v.markingRotationY) * 1.02, gy + (v.isLive ? 1.34 : 0.6), v.position[2] + Math.cos(v.markingRotationY) * 1.02
+    );
     beacon.visible = false; // Only revealed when K9 alerts or player confirms!
     group.add(beacon);
 
@@ -1501,10 +1550,12 @@ export function buildDisasterWorld(
       wallR.castShadow = true;
       const wallB = new THREE.Mesh(backGeo, darkSlabMat);
       wallB.position.set(0, 0.52, -1.48);
-      voidGroup.add(roof, wallL, wallR, wallB);
+      // Inside a practice culvert the pipe itself is the shelter
+      const inPipe = arch === 'training' && culverts.some(([px, pz]) => Math.hypot(px - v.position[0], pz - v.position[2]) < 1.2);
+      if (!inPipe) voidGroup.add(roof, wallL, wallR, wallB);
 
       // Bent rebar hanging slightly inside the broken ceiling edge
-      for (let rb = 0; rb < 3; rb++) {
+      for (let rb = 0; rb < (inPipe ? 0 : 3); rb++) {
         const bar = new THREE.Mesh(rebarGeo, rustMat);
         bar.scale.set(0.8, 0.45, 0.8);
         bar.position.set(-0.7 + rb * 0.72, 0.92, 0.65);
@@ -1512,99 +1563,9 @@ export function buildDisasterWorld(
         voidGroup.add(bar);
       }
 
-      // Realistic articulated trapped survivor inside void (dramatic silhouette on K9-CAM & IR!)
-      const jacketTex = createTacticalFabricTextureSet(0x285686, anisotropy, 0.38);
-      const jeansTex = createTacticalFabricTextureSet(0x2b3440, anisotropy, 0.42);
-      const faceTex = createTacticalFaceTexture('#cca084', anisotropy);
-
-      const jacketMat = new THREE.MeshStandardMaterial({
-        map: jacketTex.map,
-        bumpMap: jacketTex.bumpMap,
-        bumpScale: 0.04,
-        roughnessMap: jacketTex.roughnessMap,
-        roughness: 0.9,
-      });
-      const pantsMat = new THREE.MeshStandardMaterial({
-        map: jeansTex.map,
-        bumpMap: jeansTex.bumpMap,
-        bumpScale: 0.03,
-        roughness: 0.94,
-      });
-      const skinMat = new THREE.MeshStandardMaterial({
-        map: faceTex,
-        roughness: 0.76,
-      });
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0x221b17, roughness: 0.92 });
-      // Crinkled reflective Mylar emergency thermal blanket
-      const mylarGeo = new THREE.PlaneGeometry(0.95, 0.82, 8, 8);
-      const mPos = mylarGeo.attributes.position;
-      for (let i = 0; i < mPos.count; i++) {
-        const mx = mPos.getX(i);
-        const my = mPos.getY(i);
-        mPos.setZ(i, Math.sin(mx * 14) * 0.045 + Math.cos(my * 12) * 0.04 + (rand() - 0.5) * 0.03);
-      }
-      mylarGeo.computeVertexNormals();
-      const mylarMat = new THREE.MeshStandardMaterial({
-        color: 0xe5e7eb,
-        metalness: 0.88,
-        roughness: 0.24,
-        side: THREE.DoubleSide,
-      });
-
-      const survivor = new THREE.Group();
-      survivor.position.set(-0.08, 0.0, -0.78);
-      survivor.rotation.y = 0.22;
-
-      const torsoGeo = new THREE.CapsuleGeometry(0.19, 0.44, 6, 12);
-      torsoGeo.rotateZ(Math.PI / 2);
-      const torso = new THREE.Mesh(torsoGeo, jacketMat);
-      torso.position.set(0.0, 0.24, 0.0);
-      torso.rotation.y = 0.14;
-
-      const headGeo = new THREE.SphereGeometry(0.135, 16, 14);
-      const head = new THREE.Mesh(headGeo, skinMat);
-      head.position.set(-0.36, 0.34, 0.08);
-      head.rotation.set(0.12, -0.42, 0.08);
-
-      const hairGeo = new THREE.SphereGeometry(0.142, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
-      const hair = new THREE.Mesh(hairGeo, hairMat);
-      hair.position.copy(head.position);
-      hair.position.y += 0.015;
-      hair.rotation.set(-0.18, 0, -0.15);
-
-      const armGeo = new THREE.CapsuleGeometry(0.068, 0.34, 5, 10);
-      const armL = new THREE.Mesh(armGeo, jacketMat);
-      armL.position.set(-0.16, 0.3, 0.24);
-      armL.rotation.set(1.25, 0.2, 0.45);
-      const armR = new THREE.Mesh(armGeo, jacketMat);
-      armR.position.set(0.02, 0.22, -0.2);
-      armR.rotation.set(0.9, -0.2, -0.2);
-
-      const legGeo = new THREE.CapsuleGeometry(0.085, 0.46, 5, 10);
-      legGeo.rotateZ(Math.PI / 2);
-      const legL = new THREE.Mesh(legGeo, pantsMat);
-      legL.position.set(0.46, 0.14, 0.12);
-      legL.rotation.y = -0.18;
-      const legR = new THREE.Mesh(legGeo, pantsMat);
-      legR.position.set(0.42, 0.15, -0.12);
-      legR.rotation.y = 0.12;
-
-      const mylar = new THREE.Mesh(mylarGeo, mylarMat);
-      mylar.position.set(0.24, 0.26, 0.02);
-      mylar.rotation.set(-Math.PI * 0.45, 0.12, -0.1);
-
-      // Glowing smartphone held in survivor's hand — dramatic key light inside dark void!
-      const phoneGeo = new THREE.BoxGeometry(0.085, 0.15, 0.016);
-      const phoneMat = new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        emissive: 0xbae6fd,
-        emissiveIntensity: 2.2,
-      });
-      const phone = new THREE.Mesh(phoneGeo, phoneMat);
-      phone.position.set(-0.14, 0.34, 0.36);
-      phone.rotation.set(-0.35, -0.45, 0.15);
-
-      survivor.add(torso, head, hair, armL, armR, legL, legR, mylar, phone);
+      const survivor = buildSurvivor(v.position[0] + v.position[2] * 3, disposables);
+      survivor.position.set(-0.08, 0.02, -0.72);
+      survivor.rotation.y = 0.16;
       voidGroup.add(survivor);
       group.add(voidGroup);
 
@@ -1620,11 +1581,6 @@ export function buildDisasterWorld(
 
       disposables.push(
         roofGeo, sideGeo, backGeo,
-        jacketTex.map, jacketTex.bumpMap, jacketTex.roughnessMap,
-        jeansTex.map, jeansTex.bumpMap, jeansTex.roughnessMap,
-        faceTex,
-        jacketMat, pantsMat, skinMat, hairMat, mylarGeo, mylarMat,
-        torsoGeo, headGeo, hairGeo, armGeo, legGeo, phoneGeo, phoneMat
       );
     }
 

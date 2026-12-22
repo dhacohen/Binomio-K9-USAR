@@ -389,7 +389,7 @@ export function buildDebris(
 }
 
 /** Low mound of compacted rubble that seats a collapse into the ground. */
-export function buildHeapGeometry(heaps: RubbleHeap[], heightOf: (x: number, z: number) => number, rand: Rand): THREE.BufferGeometry | null {
+export function buildHeapGeometry(heaps: RubbleHeap[], heightOf: (x: number, z: number) => number, rand: Rand, hollows: Array<[number, number]> = []): THREE.BufferGeometry | null {
   const gs: THREE.BufferGeometry[] = [];
   for (const h of heaps) {
     const R = 9, S = 26;
@@ -401,7 +401,10 @@ export function buildHeapGeometry(heaps: RubbleHeap[], heightOf: (x: number, z: 
       const lob = 1 + 0.2 * Math.sin(a * 3 + ph) + 0.12 * Math.sin(a * 5 + ph * 2);
       const x = h.x + Math.cos(a) * h.r * t * lob, z = h.z + Math.sin(a) * h.r * t * lob;
       const bump = (Math.sin(x * 3.1 + ph) * Math.cos(z * 2.7) * 0.5 + Math.sin(x * 7.3) * Math.sin(z * 6.1 + ph) * 0.3) * 0.16;
-      const y = heightOf(x, z) + top * Math.pow(Math.max(0, 1 - t * t), 1.4) * (1 + bump) + (t < 0.96 ? bump * 0.35 : -0.08);
+      // The rubble opens up around every void so a dog can get in
+      let open = 1;
+      for (const [hx, hz] of hollows) open = Math.min(open, Math.max(0, Math.min(1, (Math.hypot(x - hx, z - hz) - 1.5) / 1.1)));
+      const y = heightOf(x, z) - (1 - open) * 0.12 + open * top * Math.pow(Math.max(0, 1 - t * t), 1.4) * (1 + bump) + (t < 0.96 ? bump * 0.35 : -0.08);
       pos.push(x, y, z);
     }
     for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) {

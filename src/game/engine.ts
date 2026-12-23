@@ -201,6 +201,8 @@ export class SARGameEngine {
   private accessPoints: NavPoint[][] = [];
   private k9AlertT = 0;
   private k9Footing = 1;
+  private k9NearD = 9;
+  private k9NearT = 0;
   private k9PinpointNeed = 1.2;
   private k9AlertYaw = 0;
   private k9AlertPoke = false;
@@ -1237,8 +1239,9 @@ export class SARGameEngine {
     const tall = this.crouching ? 1.15 : 1.72;
     const maxR = SCENARIOS[this.scenarioId].playRadius - 1.5;
     const ok = (x: number, z: number): boolean => {
-      const y = f.floor(x, z, p.y);
-      return y - p.y < 0.6 && f.personFits(x, z, y, tall) && Math.hypot(x, z) <= maxR;
+      // A person climbs waist-high ledges with their hands
+      const y = f.floor(x, z, p.y, 0.9);
+      return f.personFits(x, z, y, tall) && Math.hypot(x, z) <= maxR;
     };
     if (!ok(p.x, p.z) && ok(ox, oz)) {
       const dx = p.x - ox, dz = p.z - oz;
@@ -1400,7 +1403,7 @@ export class SARGameEngine {
       this.moveSpeed = THREE.MathUtils.damp(this.moveSpeed, 0, 12, dt);
     }
 
-    const groundY = this.world?.solids.floor(this.playerPos.x, this.playerPos.z, this.playerPos.y) ?? 0;
+    const groundY = this.world?.solids.floor(this.playerPos.x, this.playerPos.z, this.playerPos.y, 0.9) ?? 0;
     this.playerPos.y = THREE.MathUtils.damp(this.playerPos.y, groundY, 14, dt);
 
     const eyeH = this.crouching ? 1.05 : 1.66;
@@ -1492,6 +1495,8 @@ export class SARGameEngine {
       this.k9ActiveVictim = scent.victim;
       this.k9State = 'scent_tracking';
       this.k9PinpointTimer = 0;
+      this.k9NearD = 9;
+      this.k9NearT = 0;
       this.brain.beginTrack();
     };
     const eyeY = this.playerPos.y + (this.crouching ? 1.0 : 1.6);
@@ -1627,7 +1632,7 @@ export class SARGameEngine {
         this.k9ActiveVictim = null;
         this.k9State = 'searching';
         this.k9Command = 'search';
-      } else if (this.k9PinpointTimer > 0 || (dist < 0.5 && Math.abs(ap.y - body.y) < 0.4)) {
+      } else if (this.k9PinpointTimer > 0 || (dist < 0.5 && Math.abs(ap.y - body.y) < 0.4) || (this.k9NearT > 13 && dist < 3)) {
         // Pinpoints nose-down at the opening before it commits
         still();
         posture.noseHigh = 0;
@@ -1658,6 +1663,15 @@ export class SARGameEngine {
           }
         }
       } else {
+        // Near the source but not getting any closer: tries another opening, and in the end indicates from where it is
+        if (dist < 4) {
+          if (dist < this.k9NearD - 0.25) { this.k9NearD = dist; this.k9NearT = 0; } else this.k9NearT += dt;
+          const list = this.accessPoints[idx];
+          if (this.k9NearT > 6 && this.k9NearT - dt <= 6 && list.length > 1) {
+            const rest = list.filter((p) => Math.hypot(p.x - ap.x, p.z - ap.z) > 0.5);
+            if (rest.length) this.accessPoints[idx] = rest;
+          }
+        } else { this.k9NearD = 9; this.k9NearT = 0; }
         const m = this.brain.track(brainIn, this.scentField, this.scentSources, ap.x, ap.z, ap.y);
         heading = m.heading;
         speedGoal = m.speed;

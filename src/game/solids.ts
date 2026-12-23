@@ -50,6 +50,8 @@ export class SolidField {
   /** Cells to the nearest place the body does not fit; 0 = does not fit here. */
   private room!: Uint8Array;
   private reach!: Uint8Array;
+  /** Corners where a dog has already got wedged: possible, but it now prefers another way. */
+  private bad!: Uint8Array;
   private links = new Map<number, number[]>();
   private g!: Float32Array;
   private from!: Int32Array;
@@ -293,18 +295,22 @@ export class SolidField {
 
   private connect(seeds: Array<[number, number]>): void {
     const M = this.ny.length;
+    this.bad = new Uint8Array(M);
     this.g = new Float32Array(M);
     this.from = new Int32Array(M);
     this.stamp = new Uint32Array(M);
     this.closed = new Uint32Array(M);
     this.findLeaps();
     this.reach = new Uint8Array(M);
-    const q: number[] = [];
-    for (const [x, z] of seeds) { const s = this.nearest(x, z, this.terrain(x, z), 3, false); if (s >= 0 && !this.reach[s]) { this.reach[s] = 1; q.push(s); } }
-    for (let h = 0; h < q.length; h++) {
-      const i = q[h];
-      for (let k = 0; k < 8; k++) { const j = this.step(i, k); if (j >= 0 && this.room[j] && !this.reach[j]) { this.reach[j] = 1; q.push(j); } }
-      for (const j of this.links.get(i) ?? []) if (!this.reach[j]) { this.reach[j] = 1; q.push(j); }
+    // 1 = could squeeze in, 2 = a whole dog gets there and can turn round
+    for (const need of [1, 2]) {
+      const q: number[] = [];
+      for (const [x, z] of seeds) { const s = this.nearest(x, z, this.terrain(x, z), 3, false, need); if (s >= 0 && this.reach[s] < need) { this.reach[s] = need; q.push(s); } }
+      for (let h = 0; h < q.length; h++) {
+        const i = q[h];
+        for (let k = 0; k < 8; k++) { const j = this.step(i, k); if (j >= 0 && this.room[j] >= need && this.reach[j] < need) { this.reach[j] = need; q.push(j); } }
+        for (const j of this.links.get(i) ?? []) if (this.reach[j] < need && this.room[j] >= need) { this.reach[j] = need; q.push(j); }
+      }
     }
   }
 
@@ -324,7 +330,7 @@ export class SolidField {
         if (top < 0 || !this.room[top] || !this.fits(x - dx * 0.42, z - dz * 0.42, this.ny[top], -dx, -dz)) continue;
         const bx = x + dx * 0.92, bz = z + dz * 0.92;
         const low = this.node(bx, bz, y - 0.5, 0.28, 0.35);
-        if (low < 0 || !this.room[low] || this.ny[top] - this.ny[low] < 0.28 || this.ny[top] - this.ny[low] > 0.85) continue;
+        if (low < 0 || this.room[low] < 3 || this.room[top] < 2 || this.ny[top] - this.ny[low] < 0.28 || this.ny[top] - this.ny[low] > 0.85) continue;
         if (!this.fits(bx, bz, this.ny[low], -dx, -dz)) continue;
         // Headroom all along the arc
         let ok = true;
@@ -358,8 +364,8 @@ export class SolidField {
   }
 
   /** Height of the surface underfoot near height y. */
-  public floor(x: number, z: number, y: number): number {
-    const i = this.node(x, z, y, 0.45, 1.2);
+  public floor(x: number, z: number, y: number, up = 0.45): number {
+    const i = this.node(x, z, y, up, 1.2);
     return i >= 0 ? this.ny[i] : Math.max(this.terrain(x, z), y - 1.2);
   }
 
@@ -410,6 +416,13 @@ export class SolidField {
     return y + 9;
   }
 
+  public shun(x: number, z: number, y: number): void {
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const i = this.node(x + dx * CS, z + dz * CS, y);
+      if (i >= 0 && this.room[i] < 4 && this.bad[i] < 4) this.bad[i]++;
+    }
+  }
+
   public solid(x: number, z: number, y0: number, y1: number): boolean {
     const cx = this.c(x), cz = this.c(z);
     if (cx < 0 || cz < 0 || cx >= this.n || cz >= this.n) return false;
@@ -438,7 +451,7 @@ export class SolidField {
         if (a < 0 || b < 0 || a >= this.n || b >= this.n) continue;
         const q = b * this.n + a;
         for (let i = this.nodeAt[q]; i < this.nodeAt[q + 1]; i++) {
-          if (this.room[i] < minRoom || (reachable && !this.reach[i])) continue;
+          if (this.room[i] < minRoom || (reachable && (this.reach[i] < 2 || this.bad[i] > 0))) continue;
           const d = Math.hypot(dx * CS, dz * CS, (this.ny[i] - y) * 2);
           if (d < bd) { bd = d; best = i; }
         }
@@ -454,7 +467,7 @@ export class SolidField {
 
   public reachable(x: number, z: number, y: number): boolean {
     const i = this.node(x, z, y, 0.6, 0.9);
-    return i >= 0 && this.room[i] > 0 && this.reach[i] > 0;
+    return i >= 0 && this.room[i] > 1 && this.reach[i] > 1;
   }
 
   /** Places to stand around a point, nearest ring first; used to find where a buried scent can be worked. */
@@ -463,7 +476,7 @@ export class SolidField {
     for (let r = 0; r <= max; r += 0.2) for (let k = 0; k < (r ? 24 : 1); k++) {
       const a = (k / 24) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
       const i = this.node(px, pz, y, 0.7, 0.9);
-      if (i >= 0 && this.room[i] > 1 && this.reach[i] && this.fits(px, pz, this.ny[i], (x - px) / (r || 1), (z - pz) / (r || 1), 1, false)) out.push([r + Math.abs(this.ny[i] - y), { x: px, y: this.ny[i], z: pz, leap: false }]);
+      if (i >= 0 && this.room[i] > 1 && this.reach[i] > 1 && this.fits(px, pz, this.ny[i], (x - px) / (r || 1), (z - pz) / (r || 1), 1, false)) out.push([r + Math.abs(this.ny[i] - y), { x: px, y: this.ny[i], z: pz, leap: false }]);
     }
     out.sort((a, b) => a[0] - b[0]);
     const near = out.length ? out[0][0] : 0;
@@ -520,7 +533,7 @@ export class SolidField {
         const j = this.step(i, k);
         if (j < 0 || !this.room[j]) continue;
         const r = this.room[j], low = this.ceil[j] - this.ny[j];
-        relax(i, j, (k & 1 ? 1.414 : 1) * (1 + (r < 4 ? (4 - r) * 0.4 : 0) + (low < 0.8 ? 0.8 : 0)) + Math.abs(this.ny[j] - this.ny[i]) * 5);
+        relax(i, j, (k & 1 ? 1.414 : 1) * (1 + (r < 4 ? (4 - r) * 0.4 : 0) + (this.reach[j] < 2 ? 5 : 0) + (low < 0.8 ? 0.8 : 0) + this.bad[j] * 30) + Math.abs(this.ny[j] - this.ny[i]) * 5);
       }
       const l = this.links.get(i);
       if (l) for (const j of l) relax(i, j, 14);

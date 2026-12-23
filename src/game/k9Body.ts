@@ -47,6 +47,7 @@ export class K9Body {
     this.leap = null;
     this.stuck = 0;
     this.backing = 0;
+    this.out = [];
     this.clear();
   }
 
@@ -134,7 +135,7 @@ export class K9Body {
     if (!this.field.fits(x, z, this.y, dx, dz, this.len, head)) return false;
     for (const [px, pz, r] of this.person) {
       for (const o of [-0.34, -0.1, 0.16, 0.4, 0.56]) {
-        const d = Math.hypot(x + dx * o * this.len - px, z + dz * o * this.len - pz), need = r + (o > 0.3 ? 0.09 : 0.16);
+        const d = Math.hypot(x + dx * o * this.len - px, z + dz * o * this.len - pz), need = (r + (o > 0.3 ? 0.09 : 0.16)) * (this.pressed > 2.5 ? 0.55 : 1);
         // Already too close (someone walked into the dog): only moves that open the gap are allowed
         if (d < need && d <= Math.hypot(this.x + Math.sin(this.yaw) * o * this.len - px, this.z + Math.cos(this.yaw) * o * this.len - pz) + 1e-4) return false;
       }
@@ -160,6 +161,83 @@ export class K9Body {
     return touching;
   }
 
+  private out: Array<[number, number, number]> = [];
+  private outAt = 0;
+  private markT = 0;
+  /** Seconds boxed in against someone's legs; after a while it squeezes past them. */
+  private pressed = 0;
+  private markX = 0;
+  private markZ = 0;
+
+  /** Follows the manoeuvre found by wayOut: short steps back, a quarter turn, forward again. */
+  private backOut(dt: number): void {
+    const p = this.out[this.outAt];
+    const dx = p[0] - this.x, dz = p[1] - this.z, d = Math.hypot(dx, dz), e = wrap(p[2] - this.yaw);
+    for (const [px, pz, r] of this.person) if (this.pressed < 2.5 && Math.hypot(p[0] - px, p[1] - pz) < r + 0.2) { this.out = []; return; }
+    const s = Math.min(d, 0.62 * dt), w = clamp(e, -2.8 * dt, 2.8 * dt);
+    if (d > 1e-4) { this.x += (dx / d) * s; this.z += (dz / d) * s; }
+    this.yaw += w;
+    const along = d > 1e-4 ? (dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / d : 0;
+    this.speed += (along * (s / dt) - this.speed) * Math.min(1, dt * 9);
+    this.y += (this.field.floor(this.x, this.z, this.y) - this.y) * (1 - Math.exp(-13 * dt));
+    if (d < 0.012 && Math.abs(e) < 0.03 && ++this.outAt >= this.out.length) { this.out = []; this.goal = null; }
+  }
+
+  /** In a corner where it can neither go on nor turn round: finds the sequence of steps and turns that frees it. */
+  private wayOut(): Array<[number, number, number]> {
+    const S = 0.08, A = 16, R = 24, W = 2 * R + 1, f = this.field;
+    // Where the route opens up again, if that is close: threads the gap instead of giving up on it
+    let tx = NaN, tz = NaN;
+    for (let k = this.at; k < this.path.length; k++) {
+      const p = this.path[k];
+      if (p.leap || Math.hypot(p.x - this.x, p.z - this.z) > (R - 2) * S) break;
+      if (Math.hypot(p.x - this.x, p.z - this.z) > 0.45 && (f.roomAt(p.x, p.z, p.y) >= 0.45 || k === this.path.length - 1)) { tx = p.x; tz = p.z; break; }
+    }
+    let open = -1;
+    const cost = new Float32Array(W * W * A).fill(Infinity), from = new Int32Array(W * W * A).fill(-1), h = new Float32Array(W * W * A);
+    const a0 = Math.round((wrap(this.yaw) / (Math.PI * 2)) * A);
+    const at = (i: number): [number, number, number] => { const a = i % A, c = Math.floor(i / A); return [this.x + ((c % W) - R) * S, this.z + (Math.floor(c / W) - R) * S, (a / A) * Math.PI * 2]; };
+    const trail = (i: number): Array<[number, number, number]> => {
+      const out: Array<[number, number, number]> = [];
+      for (let k = i; k >= 0; k = from[k]) out.push(at(k));
+      return out.reverse();
+    };
+    const start = (R * W + R) * A + (((a0 % A) + A) % A);
+    cost[start] = 0; h[start] = this.y;
+    const buckets: number[][] = [[start]];
+    for (let b = 0; b < buckets.length && b < 400; b++) for (const i of buckets[b] ?? []) {
+      if (Math.floor(cost[i] * 4) !== b) continue;
+      const [x, z, yaw] = at(i), sn = Math.sin(yaw), cs = Math.cos(yaw), good = f.fits(x, z, h[i], sn, cs, this.len, true);
+      if (good && Math.hypot(x - tx, z - tz) < 0.2) return trail(i);
+      if (good && open < 0 && f.roomAt(x, z, h[i]) >= 0.45 && f.free(x, z, h[i], sn, cs, 1.3) >= 1.25 && Math.hypot(x - this.x, z - this.z) > 0.3) {
+        open = i;
+        if (tx !== tx) break;
+      }
+      const c = Math.floor(i / A), cx = c % W, cz = Math.floor(c / W), a = i % A;
+      const go = (nx: number, nz: number, na: number, w: number) => {
+        if (nx < 0 || nz < 0 || nx >= W || nz >= W) return;
+        const j = (nz * W + nx) * A + ((na + A) % A), p = at(j);
+        const n = f.node(p[0], p[1], h[i], 0.3, 0.5);
+        if (n < 0 || !f.fitsAt(p[0], p[1], h[i])) return;
+        const y = f.point(n).y, ok = f.fits(p[0], p[1], y, Math.sin(p[2]), Math.cos(p[2]), this.len, true);
+        if (!ok && good) return;
+        const g = cost[i] + w * (ok ? 1 : 3);
+        if (g < cost[j] - 1e-4) { cost[j] = g; from[j] = i; h[j] = y; (buckets[Math.floor(g * 4)] ??= []).push(j); }
+      };
+      const fx = Math.round(sn * 1.4), fz = Math.round(cs * 1.4);
+      go(cx + Math.sign(fx), cz + Math.sign(fz), a, 1);
+      go(cx - Math.sign(fx), cz - Math.sign(fz), a, 1.15);
+      go(cx, cz, a + 1, 1.2); go(cx, cz, a - 1, 1.2);
+      for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) go(cx + ux, cz + uz, a, 2);
+    }
+    // No way through from here: backs out, and next time goes round
+    f.shun(this.x + Math.sin(this.yaw) * 0.35, this.z + Math.cos(this.yaw) * 0.35, this.y);
+    if (open >= 0) return trail(open);
+    // Nothing nearby: the closest open spot, in a straight line
+    const n = f.nearest(this.x, this.z, this.y, 2.5, true, 3);
+    return n >= 0 ? [[f.point(n).x, f.point(n).z, this.yaw]] : [];
+  }
+
   /** Advances one frame toward a heading at a wished speed. */
   public move(dt: number, heading: number, want: number, turnRate: number, accel: number, headFree = true): void {
     if (this.leap) {
@@ -173,6 +251,7 @@ export class K9Body {
       if (s >= 1) { this.leap = null; this.y = l.y1; this.speed *= 0.7; }
       return;
     }
+    if (this.out.length) { this.backOut(dt); return; }
     if (this.backing > 0) { this.backing -= dt; want = -0.55; }
     const err = wrap(heading - this.yaw);
     const tight = 1 - 0.8 * Math.min(1, Math.abs(err) / 1.5);
@@ -208,18 +287,22 @@ export class K9Body {
       if (!done) this.speed *= Math.exp(-14 * dt);
     }
     const got = Math.hypot(this.x - ox, this.z - oz);
+    let close = false;
+    for (const [px, pz, r] of this.person) if (Math.hypot(this.x - px, this.z - pz) < r + 0.85) close = true;
+    this.pressed = close && Math.abs(want) > 0.25 && got < 0.15 * dt ? Math.min(6, this.pressed + dt) : Math.max(0, this.pressed - dt * 0.7);
     const wants = Math.abs(want) > 0.25 || Math.abs(err) > 0.5;
     if (wants && got < 0.12 * dt && Math.abs(wrap(this.yaw - oy)) < 0.25 * dt) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt * 3);
-    if (this.stuck > 0.45 && this.backing <= 0) { this.backing = 0.5 + Math.random() * 0.5; this.side *= -1; }
-    if (this.stuck > 2.5) {
-      // Wedged by something that moved: takes the nearest place where it fits
-      const i = this.field.nearest(this.x, this.z, this.y, 2, false, 2);
-      if (i >= 0) {
-        const p = this.field.point(i), d = Math.hypot(p.x - this.x, p.z - this.z) || 1, s = Math.min(d, 0.8 * dt);
-        this.x += ((p.x - this.x) / d) * s; this.z += ((p.z - this.z) / d) * s;
-        this.yaw += 0.9 * dt * this.side;
+    if (this.stuck > 0.45 && this.stuck < 0.5 && this.backing <= 0) { this.backing = 0.5 + Math.random() * 0.5; this.side *= -1; }
+    // Shuffling to and fro without getting anywhere counts as stuck too
+    if (wants && want > 0.25) {
+      this.markT += dt;
+      if (this.markT > 2.6) {
+        if (Math.hypot(this.x - this.markX, this.z - this.markZ) < 0.22) this.stuck = 1;
+        this.markT = 0; this.markX = this.x; this.markZ = this.z;
       }
-    }
+    } else { this.markT = 0; this.markX = this.x; this.markZ = this.z; }
+    if (this.stuck > 0.95) {
+ this.out = this.wayOut(); this.outAt = 0; this.stuck = 0; this.backing = 0; }
     const f = this.field.floor(this.x, this.z, this.y);
     this.y += (f - this.y) * (1 - Math.exp(-13 * dt));
   }

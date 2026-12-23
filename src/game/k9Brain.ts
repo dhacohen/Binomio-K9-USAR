@@ -77,6 +77,7 @@ export class K9Brain {
   private mood: Mood = 'range';
   private moodT = 0;
   private hasGoal = false;
+  private detours = 0;
   private gx = 0;
   private gy = 0;
   private gz = 0;
@@ -100,6 +101,7 @@ export class K9Brain {
   private contact = 0;
   private halt = 0;
   private decide = 0;
+  private sure = false;
   private peak = 0;
   private peakX = 0;
   private peakZ = 0;
@@ -138,6 +140,7 @@ export class K9Brain {
 
   public beginTrack(): void {
     this.peak = 0;
+    this.sure = false;
     this.lost = 0;
     this.castT = 0;
     this.castN = 0;
@@ -174,8 +177,8 @@ export class K9Brain {
     if (dH > i.range * 1.12) { this.mood = 'return'; this.moodT = 6; this.pace = rnd(0.85, 1.1); return; }
     this.mood = pick<Mood>([
       ['range', (this.mood === 'range' ? 0.35 : 1) * i.vigour * (room > 0.6 ? 1.1 : 0.2)],
-      ['quarter', 1.7],
-      ['edges', this.mood === 'edges' ? 0.4 : 1.25],
+      ['quarter', 2],
+      ['edges', this.mood === 'edges' ? 0.3 : 1],
       ['check', 0.62 * stopOk],
       ['poke', room < 1.2 && this.mood !== 'poke' ? 0.9 : 0.12],
       ['circle', room > 1.1 && this.mood !== 'circle' ? 0.24 : 0],
@@ -223,7 +226,7 @@ export class K9Brain {
       if (!f.reachable(x, z, y)) { const g = f.nearest(x, z, y, 0.8); if (g < 0) continue; const p = f.point(g); x = p.x; z = p.z; y = p.y; }
       const room = f.roomAt(x, z, y);
       let seen = 0;
-      for (let k = 1; k <= 3; k++) { const t = this.visited.get(this.key(b.x + (dx * k) / 3, b.z + (dz * k) / 3)); if (t !== undefined) seen += Math.max(0, 1 - (this.clock - t) / 60); }
+      for (let k = 1; k <= 3; k++) { const t = this.visited.get(this.key(b.x + (dx * k) / 3, b.z + (dz * k) / 3)); if (t !== undefined) seen += Math.max(0, 1 - (this.clock - t) / 120); }
       const cross = Math.abs((dx * wz - dz * wx) / d), turn = Math.abs(wrap(Math.atan2(dx, dz) - b.yaw)) / Math.PI;
       const ahead = ((x - i.handlerX) * fx + (z - i.handlerZ) * fz) / i.range;
       const mid = (R[0] + R[1]) / 2;
@@ -295,6 +298,13 @@ export class K9Brain {
       d = Math.hypot(this.gx - b.x, this.gz - b.z);
     }
     let h = this.hasGoal ? b.steer(i.dt, this.gx, this.gz, this.gy) : null;
+    // A long way round is not worth it: works what is near instead
+    if (h !== null && this.detours < 4 && this.mood !== 'return' && b.left > d * 1.7 + 3.5) {
+      this.detours++;
+      this.goalFor(i);
+      d = Math.hypot(this.gx - b.x, this.gz - b.z);
+      h = b.steer(i.dt, this.gx, this.gz, this.gy);
+    } else if (h !== null) this.detours = Math.max(0, this.detours - i.dt * 2);
     if (h === null) { this.hasGoal = false; h = b.avoid(b.yaw + veer, 1.2); }
     const low = f.headroom(b.x, b.z, b.y) < 0.95, room = f.roomAt(b.x, b.z, b.y);
     let v: number, turn = 4, accel = 5;
@@ -345,7 +355,7 @@ export class K9Brain {
     }
     const dSrc = Math.hypot(goalX - b.x, goalZ - b.z);
     const deciding = this.contact < this.halt + this.decide;
-    if (here > i.threshold * 0.75 || (dSrc < 2.6 && this.lost < 2.5)) {
+    if (here > i.threshold * 0.75 || (dSrc < 2.6 && this.lost < 2.5) || (this.sure && this.lost < 7)) {
       this.lost = here > i.threshold * 0.75 ? 0 : this.lost + i.dt;
       this.castT = 0;
       this.castN = 0;
@@ -356,13 +366,16 @@ export class K9Brain {
       const l = scent.sample(nx + lx * 0.6, nz + lz * 0.6, sources).value, r = scent.sample(nx - lx * 0.6, nz - lz * 0.6, sources).value;
       const strong = clamp((here - i.threshold) / 0.5, 0, 1);
       let h: number | null = null;
-      if (dSrc < 5.5 && (strong > 0.12 || dSrc < 3)) h = b.steer(i.dt, goalX, goalZ, goalY);
+      // Once it knows where the scent comes out it goes there, even if the way in is round the other side
+      if (dSrc < 5.5 && (strong > 0.12 || dSrc < 3)) this.sure = true;
+      if (this.sure) h = b.steer(i.dt, goalX, goalZ, goalY);
+      const way = h === null ? dSrc : Math.max(dSrc, b.left * 0.85);
       if (h === null) h = b.avoid(Math.atan2(upX + lx * (l - r) * 7, upZ + lz * (l - r) * 7) + veer * (1.6 - strong), 1.4);
       // Weak and far: keen. Strong and near: slower and slower, down to a creep with the nose on the ground
-      const near = 0.24 + 0.42 * Math.pow(Math.max(0, dSrc - 0.7), 0.95);
+      const near = 0.24 + 0.42 * Math.pow(Math.max(0, way - 0.7), 0.95);
       let v = Math.min(i.trot * (0.85 + 0.55 * strong) * this.temper, near) * drift;
       if (deciding) v *= 0.52;
-      const c = clamp((dSrc - 1.2) / 3.2, 0, 1);
+      const c = clamp((way - 1.2) / 3.2, 0, 1);
       P.noseHigh = clamp((deciding ? 0.45 : 0.9) * c + 0.03 + nd * (0.4 + c), 0, 1);
       P.headYaw = this.look(i.dt, 0.28 + 0.5 * (1 - strong), 1.8) + clamp((l - r) * 3, -0.5, 0.5);
       P.low = 0.55 * (1 - c);

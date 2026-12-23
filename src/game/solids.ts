@@ -73,7 +73,7 @@ export class SolidField {
     const N = this.n, org = this.org, R = this.radius + 1;
     const sc = new I32(), s0 = new F32(), s1 = new F32(); // surface spans
     const xc = new I32(), xy = new F32(); // signed crossings of the column centre; the sign rides in the column index
-    const poly = [new Float32Array(48), new Float32Array(48)];
+    const poly = [new Float32Array(48), new Float32Array(48)], row = new Float32Array(48);
     const clip = (src: Float32Array, dst: Float32Array, n: number, ax: number, lim: number, keepAbove: boolean): number => {
       let m = 0;
       for (let i = 0; i < n; i++) {
@@ -101,7 +101,7 @@ export class SolidField {
           let m = clip(P, Q, 3, 2, org + z * CS, true);
           m = clip(Q, P, m, 2, org + (z + 1) * CS, false);
           if (m < 3) continue;
-          const row = P.slice(0, m * 3);
+          for (let i = 0; i < m * 3; i++) row[i] = P[i];
           for (let x = x0; x <= x1; x++) {
             let k = clip(row, Q, m, 0, org + x * CS, true);
             k = clip(Q, P, k, 0, org + (x + 1) * CS, false);
@@ -131,10 +131,18 @@ export class SolidField {
     const add = (geo: THREE.BufferGeometry, mat: THREE.Matrix4, closed: boolean): void => {
       if (!geo.boundingBox) geo.computeBoundingBox();
       box.copy(geo.boundingBox!).applyMatrix4(mat);
+      // Gravel is texture underfoot, not an obstacle
+      if (Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) < 0.1) return;
       if (box.min.x > R || box.max.x < -R || box.min.z > R || box.max.z < -R) return;
       const p = geo.attributes.position, ix = geo.index, n = ix ? ix.count : p.count;
       const w = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(mat); w[i * 3] = v.x; w[i * 3 + 1] = v.y; w[i * 3 + 2] = v.z; }
+      const M = mat.elements, raw = (p as THREE.BufferAttribute).isBufferAttribute && !p.normalized ? p.array : null;
+      if (raw) {
+        for (let i = 0, k = 0; i < p.count; i++, k += 3) {
+          const x = raw[k], y = raw[k + 1], z = raw[k + 2];
+          w[k] = M[0] * x + M[4] * y + M[8] * z + M[12]; w[k + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; w[k + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+        }
+      } else for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(mat); w[i * 3] = v.x; w[i * 3 + 1] = v.y; w[i * 3 + 2] = v.z; }
       for (let i = 0; i < n; i += 3) {
         const a = (ix ? ix.getX(i) : i) * 3, b = (ix ? ix.getX(i + 1) : i + 1) * 3, c = (ix ? ix.getX(i + 2) : i + 2) * 3;
         tri(w[a], w[a + 1], w[a + 2], w[b], w[b + 1], w[b + 2], w[c], w[c + 1], w[c + 2], closed);

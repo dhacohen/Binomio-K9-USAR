@@ -167,6 +167,10 @@ export class K9Body {
   /** Seconds boxed in against someone's legs; after a while it squeezes past them. */
   private pressed = 0;
   private markX = 0;
+  private again = 0;
+  private sinceOut = 99;
+  private outX = 0;
+  private outZ = 0;
   private markZ = 0;
 
   /** Follows the manoeuvre found by wayOut: short steps back, a quarter turn, forward again. */
@@ -188,7 +192,7 @@ export class K9Body {
     const S = 0.08, A = 16, R = 24, W = 2 * R + 1, f = this.field;
     // Where the route opens up again, if that is close: threads the gap instead of giving up on it
     let tx = NaN, tz = NaN;
-    for (let k = this.at; k < this.path.length; k++) {
+    if (!this.again) for (let k = this.at; k < this.path.length; k++) {
       const p = this.path[k];
       if (p.leap || Math.hypot(p.x - this.x, p.z - this.z) > (R - 2) * S) break;
       if (Math.hypot(p.x - this.x, p.z - this.z) > 0.45 && (f.roomAt(p.x, p.z, p.y) >= 0.45 || k === this.path.length - 1)) { tx = p.x; tz = p.z; break; }
@@ -209,7 +213,7 @@ export class K9Body {
       if (Math.floor(cost[i] * 4) !== b) continue;
       const [x, z, yaw] = at(i), sn = Math.sin(yaw), cs = Math.cos(yaw), good = f.fits(x, z, h[i], sn, cs, this.len, true);
       if (good && Math.hypot(x - tx, z - tz) < 0.2) return trail(i);
-      if (good && open < 0 && f.roomAt(x, z, h[i]) >= 0.45 && f.free(x, z, h[i], sn, cs, 1.3) >= 1.25 && Math.hypot(x - this.x, z - this.z) > 0.3) {
+      if (good && open < 0 && f.roomAt(x, z, h[i]) >= 0.45 && f.free(x, z, h[i], sn, cs, 1.3) >= 1.25 && Math.hypot(x - this.x, z - this.z) > 0.3 + this.again * 0.3) {
         open = i;
         if (tx !== tx) break;
       }
@@ -301,8 +305,12 @@ export class K9Body {
         this.markT = 0; this.markX = this.x; this.markZ = this.z;
       }
     } else { this.markT = 0; this.markX = this.x; this.markZ = this.z; }
+    this.sinceOut += dt;
     if (this.stuck > 0.95) {
- this.out = this.wayOut(); this.outAt = 0; this.stuck = 0; this.backing = 0; }
+      // Back in the same corner: this time it leaves for good before trying anything else
+      this.again = this.sinceOut < 14 && Math.hypot(this.x - this.outX, this.z - this.outZ) < 1.3 ? Math.min(4, this.again + 1) : 0;
+      this.sinceOut = 0; this.outX = this.x; this.outZ = this.z;
+      this.out = this.wayOut(); this.outAt = 0; this.stuck = 0; this.backing = 0; }
     const f = this.field.floor(this.x, this.z, this.y);
     this.y += (f - this.y) * (1 - Math.exp(-13 * dt));
   }

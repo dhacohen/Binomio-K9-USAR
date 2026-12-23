@@ -613,6 +613,8 @@ export class K9UnitModel {
   private crouch = 0;
   private hF = 0;
   private tuckF = 0;
+  /** 1 while something close keeps the head from moving freely. */
+  private hemmed = 0;
   private tuckB = 0;
   private readonly tails = [0, 0];
   private hB = 0;
@@ -945,7 +947,7 @@ export class K9UnitModel {
     // Eyes and nose go into a turn before the shoulders do
     if (moving) headY = clamp(headY + this.turnErr * 0.55, -1.15, 1.15);
     if (this.wDrink > 0.02) { neckE = lerp(neckE, 1.75, this.wDrink); headP = lerp(headP, 1.0 + Math.sin(timeSec * 17) * 0.05, this.wDrink); headY *= 1 - this.wDrink; }
-    if (play) { headY = Math.sin(timeSec * 13) * 0.42; neckE = 0.4 + Math.sin(timeSec * 6.5) * 0.12; headP = 0.15; }
+    if (play) { headY = Math.sin(timeSec * 13) * 0.42 * (1 - this.hemmed * 0.85); neckE = 0.4 + Math.sin(timeSec * 6.5) * 0.12; headP = 0.15; }
 
     // Look toward a point of interest (handler at heel, source while alerting)
     if (this.lookTarget && this.wDrink < 0.5 && !play) {
@@ -986,6 +988,7 @@ export class K9UnitModel {
         return n;
       };
       let best = hits(neckE, headY, headP), cost = best;
+      this.hemmed = best > 0 ? 1 : Math.max(0, this.hemmed - dt * 0.4);
       if (best > 0) {
         let e1 = neckE, y1 = headY, p1 = headP;
         for (const dE of [0, -0.25, 0.25, -0.5, 0.5, -0.8, 0.8, -1.1]) for (const k of [1, 0.5, 0, -0.5]) for (const dP of [0, -0.35, 0.35]) {
@@ -993,10 +996,15 @@ export class K9UnitModel {
           const c = hits(e, y, p) + Math.abs(dE) * 0.35 + Math.abs(y - headY) * 0.25 + Math.abs(dP) * 0.15 - (Math.abs(e - this.neckE) < 0.2 ? 0.05 : 0);
           if (c < cost) { cost = c; e1 = e; y1 = y; p1 = p; }
         }
+        // Really hemmed in: any clear place for the head, starting from where it is now
+        if (cost >= 1) for (const y of [this.headY, 0, 0.6, -0.6, 1.1, -1.1, 1.5, -1.5]) for (let e = -0.35; e < 1.6; e += 0.24) for (const p of [-0.4, 0.1, 0.55, 0.95]) {
+          const c = hits(e, y, p) + (Math.abs(e - this.neckE) + Math.abs(y - this.headY) * 0.6 + Math.abs(p - this.headP) * 0.4) * 0.2;
+          if (c < cost) { cost = c; e1 = e; y1 = y; p1 = p; }
+        }
         neckE = e1; headY = y1; headP = p1;
         best = 1;
       }
-      const fast = best > 0 && hits(this.neckE, this.headY, this.headP) > 0 ? 16 : 0;
+      const fast = best > 0 && hits(this.neckE, this.headY, this.headP) > 0 ? 26 : 0;
       if (fast) { this.neckE = damp(this.neckE, neckE, fast, dt); this.headP = damp(this.headP, headP, fast, dt); this.headY = damp(this.headY, headY, fast, dt); }
     }
 

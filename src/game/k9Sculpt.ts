@@ -74,13 +74,13 @@ export interface BreedMorph {
 }
 
 const MORPHS: Record<string, BreedMorph> = {
-  malinois: { headScale: 1.0, headWidth: 0.95, muzzleDepth: 1.0, stop: 0.9, flews: 0, dewlap: 0, bone: 0.98, tuck: 1.0, chest: 1.0, earLen: 0.106, earWidth: 0.064, coat: { body: 0.013, neck: 0.019, breech: 0.022, tail: 0.026, leg: 0.0045, feather: 0, head: 0.004 } },
-  gsd: { headScale: 1.05, headWidth: 1.04, muzzleDepth: 1.08, stop: 0.9, flews: 0, dewlap: 0, bone: 1.08, tuck: 0.8, chest: 1.04, earLen: 0.112, earWidth: 0.07, coat: { body: 0.02, neck: 0.03, breech: 0.034, tail: 0.042, leg: 0.006, feather: 0.004, head: 0.005 } },
-  labrador: { headScale: 1.04, headWidth: 1.18, muzzleDepth: 1.22, stop: 1.15, flews: 0.45, dewlap: 0.15, bone: 1.16, tuck: 0.35, chest: 1.08, earLen: 0.088, earWidth: 0.068, coat: { body: 0.012, neck: 0.015, breech: 0.014, tail: 0.018, leg: 0.005, feather: 0, head: 0.004 } },
-  golden: { headScale: 1.03, headWidth: 1.14, muzzleDepth: 1.16, stop: 1.1, flews: 0.35, dewlap: 0.1, bone: 1.1, tuck: 0.4, chest: 1.06, earLen: 0.092, earWidth: 0.07, coat: { body: 0.028, neck: 0.036, breech: 0.044, tail: 0.055, leg: 0.007, feather: 0.026, head: 0.006 } },
-  border_collie: { headScale: 0.96, headWidth: 1.0, muzzleDepth: 0.98, stop: 1.0, flews: 0, dewlap: 0, bone: 0.96, tuck: 0.9, chest: 0.98, earLen: 0.09, earWidth: 0.062, coat: { body: 0.028, neck: 0.04, breech: 0.044, tail: 0.055, leg: 0.007, feather: 0.024, head: 0.006 } },
+  malinois: { headScale: 1.0, headWidth: 0.97, muzzleDepth: 1.0, stop: 0.9, flews: 0, dewlap: 0, bone: 0.98, tuck: 0.85, chest: 1.0, earLen: 0.112, earWidth: 0.092, coat: { body: 0.017, neck: 0.029, breech: 0.031, tail: 0.032, leg: 0.0045, feather: 0, head: 0.004 } },
+  gsd: { headScale: 1.05, headWidth: 1.04, muzzleDepth: 1.08, stop: 0.9, flews: 0, dewlap: 0, bone: 1.08, tuck: 0.65, chest: 1.04, earLen: 0.116, earWidth: 0.096, coat: { body: 0.025, neck: 0.04, breech: 0.043, tail: 0.05, leg: 0.006, feather: 0.004, head: 0.005 } },
+  labrador: { headScale: 1.04, headWidth: 1.18, muzzleDepth: 1.22, stop: 1.15, flews: 0.45, dewlap: 0.15, bone: 1.16, tuck: 0.35, chest: 1.08, earLen: 0.1, earWidth: 0.072, coat: { body: 0.014, neck: 0.019, breech: 0.019, tail: 0.018, leg: 0.005, feather: 0, head: 0.004 } },
+  golden: { headScale: 1.03, headWidth: 1.14, muzzleDepth: 1.16, stop: 1.1, flews: 0.35, dewlap: 0.1, bone: 1.1, tuck: 0.4, chest: 1.06, earLen: 0.104, earWidth: 0.072, coat: { body: 0.033, neck: 0.044, breech: 0.05, tail: 0.055, leg: 0.007, feather: 0.026, head: 0.006 } },
+  border_collie: { headScale: 0.96, headWidth: 1.0, muzzleDepth: 0.98, stop: 1.0, flews: 0, dewlap: 0, bone: 0.96, tuck: 0.9, chest: 0.98, earLen: 0.09, earWidth: 0.062, coat: { body: 0.034, neck: 0.05, breech: 0.052, tail: 0.055, leg: 0.007, feather: 0.024, head: 0.006 } },
   bloodhound: { headScale: 1.13, headWidth: 0.92, muzzleDepth: 1.34, stop: 0.65, flews: 1, dewlap: 1, bone: 1.2, tuck: 0.35, chest: 1.06, earLen: 0.17, earWidth: 0.082, coat: { body: 0.006, neck: 0.006, breech: 0.007, tail: 0.008, leg: 0.004, feather: 0, head: 0.003 } },
-  brittany: { headScale: 0.94, headWidth: 1.06, muzzleDepth: 1.06, stop: 1.05, flews: 0.2, dewlap: 0, bone: 0.98, tuck: 0.8, chest: 1.0, earLen: 0.082, earWidth: 0.064, coat: { body: 0.013, neck: 0.016, breech: 0.024, tail: 0.028, leg: 0.005, feather: 0.015, head: 0.004 } },
+  brittany: { headScale: 0.94, headWidth: 1.06, muzzleDepth: 1.06, stop: 1.05, flews: 0.2, dewlap: 0, bone: 0.98, tuck: 0.8, chest: 1.0, earLen: 0.082, earWidth: 0.064, coat: { body: 0.016, neck: 0.022, breech: 0.03, tail: 0.028, leg: 0.005, feather: 0.015, head: 0.004 } },
 };
 
 export interface CanineSkeletonSpec {
@@ -200,7 +200,7 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
 
   // --- Trunk: ribcage, brisket, withers, loin, tuck-up and croup ---
   const chestD = m.chest;
-  ell(body, P(0, 0.468, 0.05), [0.094 * rb, 0.133 * h * chestD, 0.178 * l], 0.05, null, 'torso', c.body, back, 0.06);
+  ell(body, P(0, 0.468, 0.05), [0.096 * rb, 0.139 * h * chestD, 0.178 * l], 0.05, null, 'torso', c.body, back, 0.06);
   // Brisket is deepest between the elbows; from there the breastbone rises to the forechest
   ell(body, P(0, 0.4, 0.085), [0.064 * rb, 0.083 * h * chestD, 0.105 * l], 0.05, null, 'torso', c.body * 1.15, [0, -0.6, -0.8]);
   ell(body, P(0, 0.445, 0.158), [0.084 * rb, 0.092 * h, 0.068 * l], 0.07, null, 'torso', c.neck, [0, -1, -0.1]);
@@ -210,8 +210,8 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
   ell(body, P(0, 0.505, -0.245), [0.081 * rb, 0.083 * h, 0.105 * l], 0.05, null, 'torso', c.body, [0, -0.4, -1], -0.2);
 
   // --- Neck and throat ---
-  cone(body, P(0, 0.512, 0.18), P(0, 0.628, 0.268), 0.088 * rb, 0.072 * rb, 0.02, 'neck1', 'neck', c.neck, [0, -0.8, -0.6], 0.74);
-  cone(body, P(0, 0.628, 0.268), P(0, 0.706, 0.322), 0.072 * rb, 0.055 * rb, 0.006, 'neck2', 'neck', c.neck, [0, -0.8, -0.6], 0.76);
+  cone(body, P(0, 0.505, 0.172), P(0, 0.624, 0.262), 0.098 * rb, 0.08 * rb, 0.03, 'neck1', 'neck', c.neck, [0, -0.8, -0.6], 0.78);
+  cone(body, P(0, 0.624, 0.262), P(0, 0.704, 0.322), 0.08 * rb, 0.063 * rb, 0.012, 'neck2', 'neck', c.neck, [0, -0.8, -0.6], 0.8);
   if (m.dewlap > 0) {
     cone(body, P(0, 0.52, 0.27), P(0, 0.665, 0.365), 0.03 * m.dewlap + 0.02, 0.03 * m.dewlap + 0.02, 0.05, 'neck2', 'neck', c.neck, [0, -1, 0], 0.7);
   }
@@ -230,22 +230,29 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
   const mzStart = 0.1;
   const mzEnd = mzStart + mz;
   // Cranium with sagittal furrow, zygomatic arch, brow and stop
-  ell(body, H(0, 0.028, 0.042), [hr(0.05) * hw, hr(0.039), hr(0.072)], 0.02, 'head', 'skull', hc * 1.4, faceBack, 0.1);
+  ell(body, H(0, 0.023, 0.04), [hr(0.047) * hw, hr(0.0355 + 0.012 * Math.max(0, hw - 1)), hr(0.07)], 0.022, 'head', 'skull', hc * 1.4, faceBack, 0.1);
   for (const s of [-1, 1]) {
-    ell(body, H(s * 0.02, 0.036, 0.046), [hr(0.03) * hw, hr(0.027), hr(0.052)], 0.022, 'head', 'skull', hc * 1.4, faceBack);
+    ell(body, H(s * 0.0205, 0.0315, 0.046), [hr(0.0265) * hw, hr(0.0225), hr(0.05)], 0.02, 'head', 'skull', hc * 1.4, faceBack);
     ell(body, H(s * 0.034, 0.0, 0.062), [hr(0.025) * hw, hr(0.034), hr(0.042)], 0.026, 'head', 'skull', hc * 1.6, [s * 0.3, -0.3, -1]);
     ell(body, H(s * 0.027, 0.036, eyeZ - 0.004), [hr(0.0175) * hw, hr(0.0125), hr(0.02)], 0.014, 'head', 'skull', hc * 0.7, [s * 0.4, 0.5, -1]);
     ell(body, H(s * 0.036, 0.011, eyeZ + 0.001), [hr(0.013), hr(0.009), hr(0.018)], 0.014, 'head', 'skull', hc * 0.7, [s * 0.5, -0.3, -1]);
     // Muzzle flank / flews
-    cone(body, H(s * 0.0165, -0.006 - 0.004 * m.flews, mzStart - 0.004), H(s * 0.0105, -0.009 - 0.008 * m.flews, mzEnd - 0.022), hr(0.0195) * mdp, hr(0.0112) * mdp, 0.016, 'head', 'muzzle', hc * 0.55, [s * 0.35, -0.2, -1]);
+    cone(body, H(s * 0.0165, -0.006 - 0.004 * m.flews, mzStart - 0.004), H(s * 0.0105, -0.009 - 0.008 * m.flews, mzEnd - 0.022 - 0.012 * m.flews), hr(0.0195) * mdp, hr(0.0112) * mdp, 0.016, 'head', 'muzzle', hc * 0.55, [s * 0.35, -0.2, -1]);
     if (m.flews > 0) {
-      cone(body, H(s * 0.022, -0.022 - 0.012 * m.flews, mzStart + 0.012), H(s * 0.0175, -0.02 - 0.014 * m.flews, mzEnd - 0.018), hr(0.0085 + 0.006 * m.flews), hr(0.0085 + 0.005 * m.flews), 0.02, 'head', 'muzzle', hc * 0.6, [s * 0.3, -1, -0.4], 0.75);
+      cone(body, H(s * 0.022, -0.022 - 0.012 * m.flews, mzStart + 0.012), H(s * 0.0125, -0.0165 - 0.011 * m.flews, mzEnd - 0.026 - 0.01 * m.flews), hr(0.0085 + 0.005 * m.flews), hr(0.007 + 0.003 * m.flews), 0.024, 'head', 'muzzle', hc * 0.6, [s * 0.3, -1, -0.4], 0.75);
     }
   }
   cone(body, H(0, 0.013 + 0.005 * (1 - m.stop), mzStart - 0.012), H(0, 0.0062 + (mdp - 1) * 0.022, mzEnd - 0.014), hr(0.0205), hr(0.0112), 0.018, 'head', 'muzzle', hc * 0.6, faceBack);
   cone(body, H(0, 0.029, 0.068), H(0, 0.017 + 0.006 * (1 - m.stop), mzStart + 0.004), hr(0.024), hr(0.0165), 0.026, 'head', 'skull', hc, faceBack);
+  // Full front of the upper lip, under the nose and closed in the middle
+  ell(body, H(0, -0.0045, mzEnd - 0.024), [hr(0.0185) * mdp, hr(0.0155) * mdp, hr(0.02)], 0.014, 'head', 'muzzle', hc * 0.45, faceBack);
   // Throat latch joins skull and neck
-  cone(body, H(0, 0.004, 0.012), P(0, 0.665, 0.3), hr(0.043), 0.054 * rb, 0.02, 'neck2', 'neck', c.neck * 0.8, [0, -0.7, -0.7], 0.85);
+  cone(body, H(0, 0.004, 0.012), P(0, 0.665, 0.3), hr(0.048), 0.064 * rb, 0.03, 'neck2', 'neck', c.neck * 0.8, [0, -0.7, -0.7], 0.85);
+  for (const s of [-1, 1]) {
+    // Ruff: the coat of the cheeks runs into the neck and hides the jaw angle; temples fill the way up to the ears
+    ell(body, H(s * 0.033, -0.022, 0.006), [hr(0.03), hr(0.044), hr(0.042)], 0.04, 'head', 'neck', c.neck * 0.75, [s * 0.35, -0.6, -1]);
+    ell(body, H(s * 0.031, 0.036, 0.012), [hr(0.019), hr(0.02), hr(0.024)], 0.022, 'head', 'skull', hc * 1.8, [s * 0.4, 0.5, -1]);
+  }
   cone(body, H(0, -0.028, 0.052), H(0, -0.03, 0.02), hr(0.028), hr(0.036), 0.028, 'head', 'neck', hc * 2, [0, -0.5, -1], 0.9);
 
   // --- Lower jaw (separate volume so the mouth really opens) ---
@@ -294,9 +301,10 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
     setB(`tib${S}` as BoneName, sti);
     setB(`mt${S}` as BoneName, hock);
     setB(`hpaw${S}` as BoneName, mtp);
-    cone(body, hip, sti, 0.068 * rb, 0.042 * rb, 0.05, `fem${S}` as BoneName, 'hindleg', c.body * 0.8, down, 0.66);
+    cone(body, hip, P(s * 0.08, 0.345, -0.152), 0.066 * rb, 0.036 * rb, 0.085, `fem${S}` as BoneName, 'hindleg', c.body * 0.8, down, 0.66);
     cone(body, P(s * 0.062, 0.445, -0.29), P(s * 0.075, 0.29, -0.235), 0.05 * rb, 0.028 * lb, 0.045, `fem${S}` as BoneName, 'hindleg', c.breech, [0, -0.8, -0.7], 0.66);
-    cone(body, sti, P(s * 0.079, 0.25, -0.225), 0.04 * lb, 0.0265 * lb, 0.024, `tib${S}` as BoneName, 'hindleg', c.leg * 1.5, [0, -0.8, -0.6], 0.74);
+    ell(body, P(s * 0.066, 0.42, -0.175), [0.034 * rb, 0.085 * h, 0.06 * l], 0.07, `fem${S}` as BoneName, 'hindleg', c.body * 0.8, down, 0.3);
+    cone(body, sti, P(s * 0.079, 0.25, -0.225), 0.034 * lb, 0.0265 * lb, 0.024, `tib${S}` as BoneName, 'hindleg', c.leg * 1.5, [0, -0.8, -0.6], 0.74);
     cone(body, P(s * 0.079, 0.25, -0.225), P(s * 0.0765, 0.18, -0.29), 0.0262 * lb, 0.016 * lb, 0.008, `tib${S}` as BoneName, 'hindleg', c.leg * 1.2, [0, -0.8, -0.6], 0.8);
     // Achilles tendon and point of hock
     cone(body, P(s * 0.077, 0.25, -0.272), P(s * 0.0762, 0.182, -0.321), 0.0095 * lb, 0.0115 * lb, 0.018, `tib${S}` as BoneName, 'hindleg', c.leg + c.breech * 0.25, [0, -1, -0.5]);
@@ -335,20 +343,23 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
     cone(body, P(tp[i][0], tp[i][1], tp[i][2]), P(tp[i + 1][0], tp[i + 1][1], tp[i + 1][2]), rad(t0), rad(t1), i === 0 ? 0.03 : 0.007, n, 'tail', furT, [0, -1, -0.1]);
   }
 
-  const earAt = H(0.0375, 0.047, 0.016);
-  setB('earL', [-earAt[0], earAt[1], earAt[2]]);
-  setB('earR', earAt);
 
   const seat = (from: V3, dir: V3, depth: number): V3 => {
     let t = 0;
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 420; i++) {
       if (blendPrims(body, from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t) > 0) break;
       t += 0.0006;
     }
     t -= depth;
     return [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t];
   };
-  const eye = seat(H(0.018, 0.0225, eyeZ - 0.022), [0.52, 0.03, 0.853], hr(0.0079));
+  // Erect ears rise from the top corner of the skull; drop ears hang from its side, level with the eye
+  const drop = breed.earStyle === 'floppy';
+  const earAt = drop ? seat(H(0.012, 0.036, 0.006), [0.985, 0.02, -0.14], hr(0.004)) : H(0.0325, 0.0435, 0.018);
+  if (drop) earAt[1] += 0.019;
+  setB('earL', [-earAt[0], earAt[1], earAt[2]]);
+  setB('earR', earAt);
+  const eye = seat(H(0.0175, 0.0215, eyeZ - 0.022), [0.46, 0.03, 0.887], hr(0.0088));
   const nose = seat(H(0, 0.0085 + (mdp - 1) * 0.02, mzStart), [0, 0, 1], hr(-0.0035));
   const spec: CanineSkeletonSpec = {
     bind, headScale: hs, muzzle: mz * hs,
@@ -534,7 +545,7 @@ function makeCoatPainter(breed: BreedSpec, m: BreedMorph, spec: CanineSkeletonSp
     const isHead = smooth(0.35, 0.75, head);
     let len = furLen;
     root.copy(base); tip.copy(base);
-    if (pat === 'malinois' || pat === 'saddle') { root.multiplyScalar(0.72); tip.copy(root); }
+    if (pat === 'malinois' || pat === 'saddle') { root.multiplyScalar(0.94); tip.copy(root); }
     const under = smooth(0.1, -0.75, ny) * trunk;
 
     if (pat === 'malinois') {
@@ -606,7 +617,7 @@ function makeCoatPainter(breed: BreedSpec, m: BreedMorph, spec: CanineSkeletonSp
     root.lerp(skinDark, lip * 0.85); tip.lerp(skinDark, lip * 0.85);
     // Working dog: fine rubble dust settles on muzzle, brow and feet
     const dn = 0.25 + 0.75 * smooth(0.3, 0.8, vnoise(x * 240, y * 240, z * 240 + 5) * 0.5 + vnoise(x * 34, y * 34, z * 34) * 0.5);
-    const du = dn * (muz * 0.09 * smooth(-0.3, 0.8, ny) + Z('skull') * 0.05 + Z('paw') * 0.28 + leg * 0.12 + trunk * smooth(0.2, 0.9, ny) * 0.07);
+    const du = dn * (muz * 0.09 * smooth(-0.3, 0.8, ny) + Z('skull') * 0.05 + Z('paw') * 0.28 + leg * 0.12 + trunk * smooth(0.2, 0.9, ny) * 0.04);
     tip.lerp(dust, du); root.lerp(dust, du * 0.5);
     // Pads
     if (y < 0.012) { root.lerp(skinDark, 0.9); tip.lerp(skinDark, 0.9); len *= 0.15; }
@@ -637,8 +648,8 @@ function buildEar(side: -1 | 1, breed: BreedSpec, m: BreedMorph, spec: CanineSke
       const f = smooth(0.42, 0.72, t);
       d.set(0.34 + 0.5 * f, 1 - 1.75 * f, 0.1 + 0.75 * f);
     } else {
-      const f = smooth(0.0, 0.3, t);
-      d.set(0.85 - 0.75 * f, 0.55 - 1.6 * f, 0.02 + 0.16 * f);
+      const f = smooth(-0.06, 0.2, t);
+      d.set(0.8 - 0.74 * f, 0.15 - 1.25 * f, 0.04 + 0.2 * f);
     }
     d.normalize().multiplyScalar(L / V);
     cur.add(d);
@@ -651,7 +662,7 @@ function buildEar(side: -1 | 1, breed: BreedSpec, m: BreedMorph, spec: CanineSke
       const width = style === 'erect'
         ? W * Math.pow(Math.max(0, 1 - Math.pow(t, 1.45)), 0.85) * (0.98 + 0.2 * Math.sin(Math.min(1, t * 1.7) * Math.PI))
         : style === 'semi' ? W * Math.pow(Math.max(0, 1 - Math.pow(t, 2.4)), 0.6)
-        : W * Math.pow(Math.max(0, 1 - Math.pow(t, 4)), 0.5) * (0.62 + 0.52 * smooth(0, 0.6, t));
+        : W * Math.pow(Math.max(0, 1 - Math.pow(t, 3.2)), 0.55) * (0.95 + 0.3 * Math.sin(Math.min(1, t * 1.5) * Math.PI));
       // Opening of the ear faces forward and outward
       const face = style === 'floppy' ? new THREE.Vector3(1, 0.25, 0.12) : new THREE.Vector3(0.42, 0, 1);
       face.addScaledVector(tan, -face.dot(tan)).normalize();
@@ -666,7 +677,7 @@ function buildEar(side: -1 | 1, breed: BreedSpec, m: BreedMorph, spec: CanineSke
         const n = face.clone().multiplyScalar(Math.cos(a)).addScaledVector(across, -Math.sin(a)).multiplyScalar(isInner ? 1 : -1);
         pos.push(p.x * side, p.y, p.z);
         nor.push(n.x * side, n.y, n.z);
-        inner.push(isInner ? 1 - Math.pow(Math.abs(s), 3) * 0.8 : 0);
+        inner.push(isInner !== (style === 'floppy') ? 1 - Math.pow(Math.abs(s), 3) * 0.8 : 0); // a drop ear shows its furred back
         vt.push(t);
       }
     }
@@ -696,10 +707,10 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
   const O = spec.bind.head;
   const h = breed.heightScale, l = breed.lengthScale;
   const st = 0.0088 / detail;
-  const fineH = 0.0047 / detail;
+  const fineH = 0.0038 / detail;
   const fineP = 0.005 / detail;
   const xm = 0.158;
-  const xs = axis(-xm, xm, 0.0062 / detail, []);
+  const xs = axis(-xm, xm, 0.0062 / detail, [[-0.06, 0.06, 0.0046 / detail]]);
   const ys = axis(-0.012, O.y + 0.1 * hs + 0.02, st, [[-1, 0.055, fineP], [O.y - 0.055 * hs, 9, fineH]]);
   const zs = axis(-0.47 * l - 0.03, O.z + 0.3 * hs, st, [[O.z + 0.02, 9, fineH], [-0.3 * l, -0.2 * l, fineP], [0.12 * l, 0.21 * l, fineP]]);
   const raw = polygonise(body, xs, ys, zs);
@@ -736,7 +747,7 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
       const girth = Math.max(smooth(0.028, 0.017, Math.abs(zn + 0.045)), smooth(0.028, 0.017, Math.abs(zn - 0.035)));
       const yb = Math.abs((y - 0.5025 * h) * yn1.y + (z - 0.1835 * l) * yn1.z);
       const yoke = smooth(0.036, 0.026, yb);
-      aPress.push(Math.min(1, Math.max(panel, girth, yoke) * trunk) * 0.82);
+      aPress.push(Math.min(1, Math.max(panel, girth, yoke) * trunk) * Math.max(0.8, 1 - 0.0024 / Math.max(0.004, c.len)));
       if (tailT > 0.7 && (breed.coatPattern === 'malinois' || breed.coatPattern === 'saddle')) {
         c.root.lerp(new THREE.Color(0.012, 0.011, 0.01), smooth(0.7, 0.85, tailT)); c.tip.copy(c.root);
       }
@@ -755,15 +766,34 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
   // Ears
   const earCol = new THREE.Color(
     breed.coatPattern === 'malinois' || breed.coatPattern === 'saddle' || breed.coatPattern === 'hound' ? breed.coatMask
-      : breed.coatPattern === 'tuxedo' ? breed.coatBase : breed.coatPattern === 'brittany' ? breed.coatSecondary : breed.coatSecondary
+      : breed.coatPattern === 'tuxedo' ? breed.coatBase : breed.coatSecondary
   );
   if (breed.coatPattern === 'malinois' || breed.coatPattern === 'saddle') earCol.multiplyScalar(0.75);
-  const earSkin = new THREE.Color(0.2, 0.115, 0.095);
+  const earSkin = new THREE.Color(0.27, 0.17, 0.14);
   const col = new THREE.Color();
   for (const s of [-1, 1] as const) {
     const e = buildEar(s, breed, morph, spec);
     const o = position.length / 3;
     const bi = s < 0 ? BI.earL : BI.earR;
+    // The base of the leather follows the skull all the way round, so no corner stands off it
+    const half = e.pos.length / 6;
+    for (let i = 0; i < e.pos.length / 3; i++) {
+      const hang = breed.earStyle === 'floppy' ? smooth(0.12, 0.3, e.vt[i]) : 0;
+      if (hang > 0) {
+        // The leather lies on the cheek and neck coat instead of sinking into it
+        for (let r = 0; r < 3; r++) {
+          const x = e.pos[i * 3], y = e.pos[i * 3 + 1], z = e.pos[i * 3 + 2], q = 0.003, want = ((i < half ? 0.0085 : 0.004) + morph.coat.neck * 0.22) * hang, d = blendPrims(body, x, y, z);
+          if (d >= want) break;
+          const gx = blendPrims(body, x + q, y, z) - blendPrims(body, x - q, y, z), gy = blendPrims(body, x, y + q, z) - blendPrims(body, x, y - q, z), gz = blendPrims(body, x, y, z + q) - blendPrims(body, x, y, z - q), gl = Math.hypot(gx, gy, gz) || 1;
+          e.pos[i * 3] += (gx / gl) * (want - d); e.pos[i * 3 + 1] += (gy / gl) * (want - d) * 0.4; e.pos[i * 3 + 2] += (gz / gl) * (want - d) * 0.4;
+        }
+      }
+      const pull = breed.earStyle === 'erect' ? 1 - smooth(0, 0.34, e.vt[i]) : breed.earStyle === 'floppy' ? 1 - smooth(0.05, 0.26, e.vt[i]) : 1 - smooth(0, 0.2, e.vt[i]);
+      if (pull <= 0) continue;
+      const x = e.pos[i * 3], y = e.pos[i * 3 + 1], z = e.pos[i * 3 + 2], d = blendPrims(body, x, y, z), q = 0.002;
+      const gx = blendPrims(body, x + q, y, z) - blendPrims(body, x - q, y, z), gy = blendPrims(body, x, y + q, z) - blendPrims(body, x, y - q, z), gz = blendPrims(body, x, y, z + q) - blendPrims(body, x, y, z - q), gl = Math.hypot(gx, gy, gz) || 1, m = (d + 0.0015) * pull / gl;
+      if (d > -0.0015 || breed.earStyle === 'floppy') { e.pos[i * 3] -= gx * m; e.pos[i * 3 + 1] -= gy * m; e.pos[i * 3 + 2] -= gz * m; }
+    }
     for (let i = 0; i < e.pos.length / 3; i++) {
       const t = e.vt[i], inn = e.inner[i];
       position.push(e.pos[i * 3], e.pos[i * 3 + 1], e.pos[i * 3 + 2]);
@@ -773,7 +803,7 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
       col.copy(earCol).lerp(new THREE.Color(breed.coatBase), inn * 0.35 * (1 - t));
       aTip.push(col.r, col.g, col.b);
       const down = breed.earStyle === 'floppy' ? -1 : 1;
-      const flen = (inn > 0 ? morph.coat.head * (1.5 - t) * (1 - inn * 0.45) : morph.coat.head * 0.9) + (breed.earStyle === 'floppy' ? morph.coat.feather * 0.45 * t : 0);
+      const flen = (inn > 0 ? morph.coat.head * (1.5 - t) * (1 - inn * 0.45) + morph.coat.neck * 0.7 * Math.max(0, 1 - t / 0.42) : morph.coat.head * 0.9) + (breed.earStyle === 'floppy' ? morph.coat.feather * 0.45 * t : 0);
       aFur.push(s * 0.2, down, inn > 0 ? 0.1 : -0.2, flen);
       aPress.push(0);
       const k = smooth(0.0, 0.16, t);
@@ -892,7 +922,7 @@ varying vec3 vBind; varying vec3 vTip; varying float vH; varying float vLen; var
         '#include <color_fragment>',
         `#include <color_fragment>
 {
-  vec3 q = vBind * 40.0;
+  vec3 q = vBind * 31.0;
   vec3 cd = normalize(vComb + 1e-4);
   float st = texture(uStrand, q).r;
   // Long streaks along the lay of the coat
@@ -905,9 +935,9 @@ varying vec3 vBind; varying vec3 vTip; varying float vH; varying float vLen; var
   if (vLen < 0.0012 || st < thr) discard;` : ''}
   float g = ${isShell ? 'mix(0.5, vH, cover)' : 'mix(0.5, 0.0, cover)'};
   vec3 furCol = mix(diffuseColor.rgb, vTip, smoothstep(0.08, 0.72, g));
-  float occ = mix(0.4, 1.0, pow(g, 0.7));
+  float occ = mix(0.5, 1.0, pow(g, 0.7));
   occ = mix(1.0, occ, cover);
-  furCol *= occ * (0.52 + 0.95 * streak) * (0.9 + 0.25 * clump);
+  furCol *= occ * (0.62 + 0.85 * streak) * (0.88 + 0.3 * clump);
   furCol *= mix(1.0, 0.55, uWet);
   diffuseColor.rgb = furCol;
 }`
@@ -929,5 +959,125 @@ roughnessFactor = mix(0.74, roughnessFactor, smoothstep(0.0, 0.002, vLen));`
       );
   };
   mat.customProgramCacheKey = () => `k9fur-${isShell ? 'shell' : 'skin'}-${shells > 0 ? 1 : 0}`;
+  return mat;
+}
+
+/** One lock of hair: a few tapered strands that leave the skin together. */
+let lockTex: THREE.CanvasTexture | null = null;
+function lockTexture(): THREE.CanvasTexture {
+  if (lockTex) return lockTex;
+  const W = 128, H = 128, c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(128,128,128,0)';
+  g.clearRect(0, 0, W, H);
+  let s = 77;
+  const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (let i = 0; i < 30; i++) {
+    const u = (i + 0.5) / 30, side = (u - 0.5) * 2, x0 = W * (0.5 + side * 0.36), tall = H * (0.98 - Math.abs(side) * 0.38 - r() * 0.22), x1 = W * (0.5 + side * 0.3) + (r() - 0.5) * 26, w = 3.2 + r() * 2.2, v = 150 + Math.floor(r() * 105);
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.beginPath();
+    g.moveTo(x0 - w, H);
+    g.quadraticCurveTo((x0 + x1) / 2 - w * 0.7, H - tall * 0.55, x1, H - tall);
+    g.quadraticCurveTo((x0 + x1) / 2 + w * 0.7, H - tall * 0.55, x0 + w, H);
+    g.fill();
+  }
+  lockTex = new THREE.CanvasTexture(c);
+  lockTex.colorSpace = THREE.NoColorSpace;
+  lockTex.anisotropy = 4;
+  return lockTex;
+}
+
+/**
+ * Locks of guard hair standing off the coat. They break the outline and give the fur its grain at the distance from
+ * which the dog is usually seen, where single strands are too fine to show.
+ */
+export function buildLocks(dog: SculptedDog, count: number): THREE.BufferGeometry {
+  const g = dog.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, T = g.attributes.aTip, F = g.attributes.aFur, Q = g.attributes.aPress, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, I = g.index!;
+  const tris = I.count / 3, acc = new Float32Array(tris), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let total = 0;
+  for (let t = 0; t < tris; t++) {
+    const i = I.getX(t * 3), j = I.getX(t * 3 + 1), k = I.getX(t * 3 + 2), len = (F.getW(i) + F.getW(j) + F.getW(k)) / 3;
+    a.fromBufferAttribute(P as THREE.BufferAttribute, i); b.fromBufferAttribute(P as THREE.BufferAttribute, j).sub(a); c.fromBufferAttribute(P as THREE.BufferAttribute, k).sub(a);
+    // Shorter coat needs more, smaller locks for the same cover
+    total += len < 0.0019 ? 0 : b.cross(c).length() / Math.max(0.006, len) ** 1.15;
+    acc[t] = total;
+  }
+  let seed = 4242;
+  const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const V = 5, pos = new Float32Array(count * V * 3), nor = new Float32Array(count * V * 3), col = new Float32Array(count * V * 3), fur = new Float32Array(count * V * 4), uv = new Float32Array(count * V * 2), si = new Uint16Array(count * V * 4), sw = new Float32Array(count * V * 4), idx = new Uint32Array(count * 9);
+  const n = new THREE.Vector3(), comb = new THREE.Vector3(), side = new THREE.Vector3(), dir = new THREE.Vector3(), p = new THREE.Vector3(), root = new THREE.Color(), tip = new THREE.Color(), tmp = new THREE.Color();
+  for (let q = 0; q < count; q++) {
+    const want = r() * total;
+    let lo = 0, hi = tris - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (acc[m] < want) lo = m + 1; else hi = m; }
+    const ids = [I.getX(lo * 3), I.getX(lo * 3 + 1), I.getX(lo * 3 + 2)];
+    let u = r(), w = r();
+    if (u + w > 1) { u = 1 - u; w = 1 - w; }
+    const k = [1 - u - w, u, w], mix3 = (at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, out: THREE.Vector3) => out.set(0, 0, 0).addScaledVector(a.fromBufferAttribute(at as THREE.BufferAttribute, ids[0]), k[0]).addScaledVector(a.fromBufferAttribute(at as THREE.BufferAttribute, ids[1]), k[1]).addScaledVector(a.fromBufferAttribute(at as THREE.BufferAttribute, ids[2]), k[2]);
+    mix3(P, p);
+    mix3(N, n).normalize();
+    comb.set(0, 0, 0);
+    let len = 0, press = 0;
+    for (let z = 0; z < 3; z++) { comb.x += F.getX(ids[z]) * k[z]; comb.y += F.getY(ids[z]) * k[z]; comb.z += F.getZ(ids[z]) * k[z]; len += F.getW(ids[z]) * k[z]; press += Q.getX(ids[z]) * k[z]; }
+    const near = k[0] > k[1] ? (k[0] > k[2] ? ids[0] : ids[2]) : k[1] > k[2] ? ids[1] : ids[2];
+    root.fromBufferAttribute(C as THREE.BufferAttribute, near);
+    tip.fromBufferAttribute(T as THREE.BufferAttribute, near);
+    comb.addScaledVector(n, -comb.dot(n)).normalize();
+    comb.applyAxisAngle(n, (r() - 0.5) * 0.7);
+    side.crossVectors(comb, n).normalize();
+    const L = len * (1.7 + r() * 1.1), half = Math.min(0.0075, 0.0022 + len * 0.22) * (0.75 + r() * 0.6), lift = 0.42 + r() * 0.3, shade = 0.72 + r() * 0.5, dark = r() < 0.5 ? 0.25 : 0.95;
+    dir.copy(comb).addScaledVector(n, lift);
+    dir.normalize();
+    const o = q * V;
+    for (let v = 0; v < V; v++) {
+      const row = v < 2 ? 0 : v < 4 ? 1 : 2, h = row / 2, s = v === 4 ? 0 : v % 2 ? 1 : -1, wd = half * (row === 0 ? 1 : 0.95), sag = h * h * 0.3 * L;
+      pos[(o + v) * 3] = p.x + dir.x * L * h + side.x * s * wd - n.x * sag - n.x * 0.0008;
+      pos[(o + v) * 3 + 1] = p.y + dir.y * L * h + side.y * s * wd - n.y * sag - n.y * 0.0008 - h * h * L * 0.12;
+      pos[(o + v) * 3 + 2] = p.z + dir.z * L * h + side.z * s * wd - n.z * sag - n.z * 0.0008;
+      // Lit like the body under it, tipped a little toward the lay so the light runs along the coat
+      a.copy(n).addScaledVector(comb, 0.35 * (h - 0.4)).addScaledVector(side, s * 0.25).normalize();
+      nor.set([a.x, a.y, a.z], (o + v) * 3);
+      tmp.copy(root).lerp(tip, Math.min(1, h * 1.2) * dark).multiplyScalar(shade * (0.62 + 0.46 * h));
+      col.set([tmp.r, tmp.g, tmp.b], (o + v) * 3);
+      fur.set([dir.x * L * h, dir.y * L * h, dir.z * L * h, press], (o + v) * 4);
+      uv.set([v === 4 ? 0.5 : s * 0.5 + 0.5, h], (o + v) * 2);
+      for (let z = 0; z < 4; z++) { si[(o + v) * 4 + z] = SI.getComponent(near, z); sw[(o + v) * 4 + z] = SW.getComponent(near, z); }
+    }
+    idx.set([o, o + 1, o + 2, o + 1, o + 3, o + 2, o + 2, o + 3, o + 4], q * 9);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.setAttribute('aLock', new THREE.BufferAttribute(fur, 4));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  out.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.boundingSphere = g.boundingSphere;
+  return out;
+}
+
+export function createLockMaterial(uniforms: FurUniforms): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.8, side: THREE.DoubleSide, alphaTest: 0.42 });
+  const own = { uLock: { value: lockTexture() } };
+  mat.defines = { USE_UV: '' };
+  mat.onBeforeCompile = (s) => {
+    occlude(s as never);
+    Object.assign(s.uniforms, uniforms, own);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aLock; uniform float uHarness, uWet; uniform vec3 uSway;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+{ float pr = aLock.w * uHarness; transformed -= aLock.xyz * pr * 0.9 + normal * (pr * 0.004 + uWet * dot(aLock.xyz, normal) * 0.7); transformed += uSway * dot(aLock.xyz, aLock.xyz) * 14.0; }`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uLock; uniform float uWet;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec4 lk = texture2D(uLock, vUv); diffuseColor.a = lk.a * 1.25; diffuseColor.rgb *= (0.45 + 0.85 * lk.r) * mix(1.0, 0.55, uWet); }`)
+      // Both sides of a lock take the light of the coat, not of the card
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection; nonPerturbedNormal = normal;');
+  };
+  mat.customProgramCacheKey = () => 'k9lock';
   return mat;
 }

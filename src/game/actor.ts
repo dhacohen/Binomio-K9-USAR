@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ANKLE_Y, CrewFigure, HAND_DIR, HIP_Y, KNEE_Y, WRIST } from './crew';
+import { ANKLE_Y, CrewFigure, HIP_Y, KNEE_Y } from './crew';
+import { boneFrame as frame, Dress, HAND_DIR, Who, WRIST } from './people';
 
 /**
  * A person who acts: feet that plant on the real ground, hands that go to things, eyes that follow the dog.
@@ -50,15 +51,6 @@ const v = () => new THREE.Vector3();
 const _a = v(), _b = v(), _c = v(), _d = v(), _e = v(), _f = v(), _g = v(), _pole = v(), _hip = v(), _ank = v(), _knee = v();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _inv = new THREE.Quaternion(), _eu = new THREE.Euler();
 
-function frame(y: THREE.Vector3, pole: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
-  _e.copy(y).normalize();
-  _f.copy(pole).addScaledVector(_e, -pole.dot(_e));
-  if (_f.lengthSq() < 1e-6) _f.set(1, 0, 0).addScaledVector(_e, -_e.x);
-  _f.normalize();
-  _g.crossVectors(_e, _f);
-  return out.setFromRotationMatrix(_m.makeBasis(_g, _e, _f));
-}
-
 /** Rotation that takes a rest direction and rest pole to new ones. */
 class Aim {
   private readonly rest = new THREE.Quaternion();
@@ -97,19 +89,16 @@ export class Actor extends CrewFigure {
   private busy = 0;
   private bend = 0;
   private jaw = 0;
-  private blink = 2;
   private step = 0;
   private started = false;
-  private readonly mouth: THREE.Mesh;
-  private readonly lids: THREE.Mesh[] = [];
   private readonly idleSeed = Math.random() * 50;
   /** Called with the strength of each footfall. */
   public onStep: ((strength: number) => void) | null = null;
   /** Furthest a planted foot has moved, for tests. */
   public slip = 0;
 
-  constructor(label: string, vest: number, helmet: number, skin: number, medic: boolean, detail: number, own: Array<{ dispose: () => void }>) {
-    super(label, vest, helmet, skin, medic, detail, own);
+  constructor(label: string, vest: number, helmet: number, who: Who, medic: boolean, detail: number, own: Array<{ dispose: () => void }>, dress: Dress = 'rescate') {
+    super(label, vest, helmet, who, medic, detail, own, dress);
     const b = this.bones, fwd = new THREE.Vector3(0, 0, 1), back = new THREE.Vector3(0, 0, -1);
     SIDES.forEach((s, i) => {
       const k = KEY[i];
@@ -126,21 +115,6 @@ export class Actor extends CrewFigure {
     this.A2 = b.handR.position.length();
     this.feet = SIDES.map(() => ({ p: v(), yaw: 0, from: v(), fromYaw: 0, to: v(), toYaw: 0, t: 0, dur: 0.4, air: false, pitch: 0, age: 0, run: 0 }));
 
-    // Mouth and eyelids, small but what makes someone who talks look alive
-    const mg = new THREE.SphereGeometry(1, 16, 10), mm = new THREE.MeshStandardMaterial({ color: 0x2a0f0d, roughness: 0.7 });
-    this.mouth = new THREE.Mesh(mg, mm);
-    this.mouth.position.set(0, 0.0352, 0.0812);
-    b.head.add(this.mouth);
-    const lg = new THREE.SphereGeometry(0.0131, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-    const lm = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.62 });
-    lm.color.multiplyScalar(0.8);
-    for (const s of SIDES) {
-      const l = new THREE.Mesh(lg, lm);
-      l.position.set(s * 0.031, 0.0935, 0.0655);
-      b.head.add(l);
-      this.lids.push(l);
-    }
-    own.push(mg, mm, lg, lm);
   }
 
   public place(x: number, y: number, z: number, yaw: number, ground: ActorInput['ground']): void {
@@ -465,12 +439,10 @@ export class Actor extends CrewFigure {
   private face(dt: number, talk: number, time: number): void {
     const syll = talk > 0.05 ? Math.max(0, Math.sin(time * 17.3) * 0.5 + Math.sin(time * 11.1 + 1) * 0.35 + Math.sin(time * 5.3) * 0.3) : 0;
     this.jaw = damp(this.jaw, syll * talk, 24, dt);
-    this.mouth.scale.set(0.0135 + this.jaw * 0.002, 0.0004 + this.jaw * 0.0085, 0.0045);
-    this.mouth.visible = this.jaw > 0.05;
-    this.blink -= dt;
-    const shut = this.blink < 0.13 ? Math.sin((clamp(this.blink, 0, 0.13) / 0.13) * Math.PI) : 0;
-    if (this.blink <= 0) this.blink = 1.8 + Math.random() * 3.6;
-    for (const l of this.lids) l.rotation.x = -0.32 + shut * 1.25;
+    this.look[0] = this.jaw * 0.75;
+    // Brows lift on the stressed words, and stay a little drawn together the rest of the time
+    this.look[3] = damp(this.look[3], talk > 0.05 ? Math.max(0, Math.sin(time * 1.9 + this.idleSeed)) * 0.55 * talk : 0, 7, dt);
+    this.blink(dt);
     if (talk > 0.05) this.bones.head.rotation.x += Math.sin(time * 3.1) * 0.03 * talk;
   }
 

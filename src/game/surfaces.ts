@@ -41,25 +41,30 @@ function picture(url: string): Promise<HTMLImageElement> {
   return im;
 }
 
+/** A picture file as a texture: a plain colour until it arrives. */
+export function fileTexture(url: string, color: boolean, first: [number, number, number, number], anisotropy: number): THREE.Texture {
+  const t = new THREE.Texture();
+  t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = Math.max(1, Math.min(8, anisotropy));
+  const c = document.createElement('canvas');
+  c.width = c.height = 1;
+  const g = c.getContext('2d')!, d = g.createImageData(1, 1);
+  d.data.set(first);
+  g.putImageData(d, 0, 0);
+  t.image = c;
+  t.needsUpdate = true;
+  void picture(url).then((im) => { t.dispose(); t.image = im; t.needsUpdate = true; }, () => undefined);
+  return t;
+}
+
 /**
  * Colour (with part of its own shadow) and relief (normal x, normal y, roughness) of a surface.
  * Any photographed or scanned material packed the same way can take the place of these files.
  */
 export function createNaturalSurface(type: NaturalSurface, anisotropy: number): SurfaceMaps {
   const tex = (kind: 'c' | 'n'): THREE.Texture => {
-    const m = INFO[type].mean, first = new Uint8Array(kind === 'c' ? [m >> 16, (m >> 8) & 255, m & 255, 255] : [128, 128, 230, 255]);
-    const t = new THREE.Texture();
+    const m = INFO[type].mean, t = fileTexture(`${PATH}${type}_${kind}.webp`, kind === 'c', kind === 'c' ? [m >> 16, (m >> 8) & 255, m & 255, 255] : [128, 128, 230, 255], anisotropy);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = kind === 'c' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = Math.max(1, Math.min(8, anisotropy));
-    const c = document.createElement('canvas');
-    c.width = c.height = 1;
-    const g = c.getContext('2d')!, d = g.createImageData(1, 1);
-    d.data.set(first);
-    g.putImageData(d, 0, 0);
-    t.image = c;
-    t.needsUpdate = true;
-    void picture(`${PATH}${type}_${kind}.webp`).then((im) => { t.dispose(); t.image = im; t.needsUpdate = true; }, () => undefined);
     return t;
   };
   return { map: tex('c'), reliefMap: tex('n'), perMetre: 1 / INFO[type].metres };

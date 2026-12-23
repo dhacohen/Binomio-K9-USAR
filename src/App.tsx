@@ -17,6 +17,7 @@ import { judge, LevelId, LevelProgress, LevelRun, loadLevels, planLevel, saveLev
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
 import { SARGameEngine } from './game/engine';
 import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
+import { preloadPeople } from './game/people';
 
 const STORAGE_KEY = 'binomio_k9_usar_records_v1';
 
@@ -66,6 +67,7 @@ export default function App() {
   const runRef = useRef<LevelRun | null>(null);
   const setRun = (r: LevelRun | null) => { runRef.current = r; setRunState(r); };
 
+  useEffect(() => { preloadPeople(); }, []);
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;

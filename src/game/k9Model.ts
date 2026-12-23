@@ -7,8 +7,7 @@ import {
   FurUniforms,
   getStrandTexture,
   sculptDog,
-  SculptedDog,
-} from './k9Sculpt';
+  SculptedDog, buildLocks, createLockMaterial } from './k9Sculpt';
 import { K9Posture } from './k9Brain';
 import { createContactShadowTexture, createSarVestTexture, createTacticalFabricTextureSet } from './textures';
 import { BreedSpec, K9BehaviorState } from './types';
@@ -45,6 +44,8 @@ export interface K9Environment {
 export interface K9QualityOptions {
   detail: number;
   shells: number;
+  /** Locks of guard hair over the coat. */
+  locks: number;
 }
 
 const _v4c = new THREE.Vector3();
@@ -140,7 +141,7 @@ export class K9UnitModel {
   private lookTarget: THREE.Vector3 | null = null;
   private noseHigh = 0;
 
-  constructor(breed: BreedSpec, teamCode: string, anisotropy: number, quality: K9QualityOptions = { detail: 1, shells: 14 }) {
+  constructor(breed: BreedSpec, teamCode: string, anisotropy: number, quality: K9QualityOptions = { detail: 1, shells: 14, locks: 9000 }) {
     this.breed = breed;
     this.root = new THREE.Group();
     this.rig = new THREE.Group();
@@ -199,6 +200,12 @@ export class K9UnitModel {
     this.rig.add(fur);
     fur.bind(skeleton);
     this.disposables.push(skinMat, furMat);
+    const lockGeo = buildLocks(dog, quality.locks), lockMat = createLockMaterial(this.furUniforms), locks = new THREE.SkinnedMesh(lockGeo, lockMat);
+    locks.receiveShadow = true;
+    locks.frustumCulled = false;
+    this.rig.add(locks);
+    locks.bind(skeleton);
+    this.disposables.push(lockGeo, lockMat);
 
     // --- Small anatomical parts ---
     const headO = this.bind.head;
@@ -214,9 +221,9 @@ export class K9UnitModel {
     this.disposables.push(noseMat, noseGeo);
 
     // Eyes with real iris texture, wet cornea and moving eyelids
-    const eyeR = 0.0115 * hs;
+    const eyeR = 0.0122 * hs;
     const irisTex = this.buildIrisTexture(
-      breed.id === 'border_collie' ? '#3a2312' : breed.id === 'bloodhound' ? '#5a3c1a' : breed.id === 'brittany' ? '#64401a' : '#43260f'
+      breed.id === 'border_collie' ? '#3a2312' : breed.id === 'bloodhound' ? '#5a3c1a' : breed.id === 'brittany' ? '#6a451c' : '#523314'
     );
     const eyeGeo = new THREE.SphereGeometry(eyeR, 20, 16);
     const ep = eyeGeo.attributes.position, eu = eyeGeo.attributes.uv;
@@ -227,7 +234,7 @@ export class K9UnitModel {
     }
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: irisTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6 });
     const lidGeo = new THREE.SphereGeometry(eyeR * 1.055, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
-    const lidMat = new THREE.MeshStandardMaterial({ color: 0x14100e, roughness: 0.75, side: THREE.DoubleSide });
+    const lidMat = new THREE.MeshStandardMaterial({ color: breed.coatPattern === 'solid' || breed.coatPattern === 'golden' || breed.coatPattern === 'hound' ? 0x2c1d14 : 0x16110e, roughness: 0.75, side: THREE.DoubleSide });
     for (const s of [-1, 1]) {
       const g = new THREE.Group();
       const e = dog.spec.eye;
@@ -245,6 +252,38 @@ export class K9UnitModel {
       this.bones.head.add(g);
     }
     this.disposables.push(irisTex, eyeGeo, eyeMat, lidGeo, lidMat);
+
+    // Whiskers and brow vibrissae
+    const wh: number[] = [];
+    let ws = 77;
+    const wr = () => { ws = (ws * 16807) % 2147483647; return ws / 2147483647; };
+    const hair = (x: number, y: number, z: number, dx: number, dy: number, dz: number, L: number) => {
+      const a = new THREE.Vector3(x, y, z), d = new THREE.Vector3(dx, dy, dz).normalize(), side = new THREE.Vector3(0.2, 1, 0.1).cross(d).normalize().multiplyScalar(0.00028), up = new THREE.Vector3().crossVectors(d, side).normalize().multiplyScalar(0.00028);
+      for (let i = 0; i < 3; i++) {
+        const p0 = a.clone().addScaledVector(d, (L * i) / 3), p1 = a.clone().addScaledVector(d, (L * (i + 1)) / 3);
+        p0.y -= L * 0.22 * (i / 3) ** 2; p1.y -= L * 0.22 * ((i + 1) / 3) ** 2;
+        const k0 = 1 - i / 3, k1 = 1 - (i + 1) / 3;
+        for (const w of [side, up]) for (const [q, m] of [[p0, k0], [p0, -k0], [p1, k1], [p1, k1], [p0, -k0], [p1, -k1]] as Array<[THREE.Vector3, number]>) wh.push(q.x + w.x * m, q.y + w.y * m, q.z + w.z * m);
+      }
+    };
+    const nz0 = dog.spec.nose;
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 13; i++) {
+        const row = i % 3, col = Math.floor(i / 3), dir = new THREE.Vector3(s, -0.12 - row * 0.12, -0.35 - col * 0.12).normalize();
+        const o = new THREE.Vector3(0, nz0.y - (0.011 + row * 0.0065) * hs, nz0.z - (0.02 + col * 0.011 + wr() * 0.004) * hs);
+        let t = 0;
+        while (t < 0.05 && dog.sdf(o.x + s * t, o.y, o.z) < 0) t += 0.0008;
+        hair(o.x + s * (t - 0.001), o.y - headO.y, o.z - headO.z, dir.x, dir.y + (wr() - 0.5) * 0.3, dir.z + (wr() - 0.5) * 0.3, (0.026 + wr() * 0.024) * hs);
+      }
+      for (let i = 0; i < 3; i++) hair(s * (Math.abs(dog.spec.eye.x) - 0.002 * i), dog.spec.eye.y - headO.y + 0.0135 * hs, dog.spec.eye.z - headO.z - 0.002, s * 0.5, 0.75, 0.35 - i * 0.2, 0.02 * hs);
+    }
+    const whGeo = new THREE.BufferGeometry();
+    whGeo.setAttribute('position', new THREE.Float32BufferAttribute(wh, 3));
+    whGeo.computeVertexNormals();
+    const pale = breed.coatPattern === 'tuxedo' || breed.coatPattern === 'brittany' || breed.coatPattern === 'solid' || breed.coatPattern === 'golden';
+    const whMat = new THREE.MeshStandardMaterial({ color: pale ? 0xcfc4b0 : 0x17120f, roughness: 0.5, side: THREE.DoubleSide });
+    this.bones.head.add(new THREE.Mesh(whGeo, whMat));
+    this.disposables.push(whGeo, whMat);
 
     // Mouth: teeth, gums and a segmented tongue
     const mz = dog.spec.muzzle;
@@ -527,7 +566,7 @@ export class K9UnitModel {
     x.fillStyle = '#1a1210';
     x.fillRect(0, 0, 128, 128);
     const g = x.createRadialGradient(64, 64, 18, 64, 64, 57);
-    g.addColorStop(0, '#2c1608');
+    g.addColorStop(0, '#3a1f0c');
     g.addColorStop(0.35, color);
     g.addColorStop(0.8, color);
     g.addColorStop(1, '#0d0705');
@@ -1029,7 +1068,7 @@ export class K9UnitModel {
     if (this.blinkT < -0.14) this.blinkT = 1.6 + Math.random() * 3.6;
     const blink = this.blinkT < 0 ? Math.sin((-this.blinkT / 0.14) * Math.PI) : 0;
     const squint = this.barkPose * 0.3 + (isDown ? 0.18 : 0);
-    for (const lid of this.lids) lid.rotation.x = lerp(-0.36, 1.12, Math.min(1, Math.max(blink, squint)));
+    for (const lid of this.lids) lid.rotation.x = lerp(-0.2, 1.12, Math.min(1, Math.max(blink, squint)));
 
     const earT = isDown ? 0.7 : alert ? -0.06 : state === 'scent_tracking' ? 0.1 : moving ? 0.16 + 0.26 * clamp(u / 5, 0, 1) : 0.02;
     this.earBack = damp(this.earBack, earT, 7, dt);

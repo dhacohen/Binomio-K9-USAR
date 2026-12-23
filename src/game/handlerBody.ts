@@ -51,7 +51,7 @@ export class HandlerBody {
   private pet = 0;
 
   constructor(detail: number) {
-    this.actor = new Actor('GUIA K9', 0xe85d04, 0xe8b400, 0xb98260, false, detail, this.own);
+    this.actor = new Actor('GUIA K9', 0xe85d04, 0xe8b400, 'guia', false, detail, this.own);
     const mat = (o: THREE.MeshStandardMaterialParameters) => { const m = new THREE.MeshStandardMaterial(o); this.own.push(m); return m; };
     const put = (g: THREE.BufferGeometry, m: THREE.Material, to: THREE.Object3D, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(g, m);

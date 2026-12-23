@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clothMaterial } from './gear';
 import { SolidField } from './solids';
 import { blend, box, capsule, ellipsoid, Field, limb, meshField, P3, smax, tint } from './sdfMesh';
-import { buildBody, buildHead, SKINS, vestArt } from './usarTeam';
+import { Dress, looseHead, Person, plainMesh, restBones, Who } from './people';
 
 /** Extraction team: three people who walk in with a litter, free the person the dog found and carry them out. */
 
@@ -10,8 +10,6 @@ type Disposable = { dispose: () => void };
 const { lerp, clamp, smoothstep, damp } = THREE.MathUtils;
 
 export const HIP_Y = 0.93, KNEE_Y = 0.5, ANKLE_Y = 0.13;
-/** Wrist and first finger joint of the right hand at rest, and the way the fingers point. */
-export const WRIST: P3 = [0.262, 0.9, 0.05], HAND_DIR: P3 = [-0.145, -0.966, 0.2126];
 const THIGH = HIP_Y - KNEE_Y, SHIN = KNEE_Y - ANKLE_Y;
 
 interface Pose {
@@ -29,135 +27,29 @@ const STAND: Pose = { drop: 0, lean: 0, thigh: [0.02, 0.02], knee: [0.04, 0.04],
 export class CrewFigure {
   public readonly group = new THREE.Group();
   protected readonly bones: Record<string, THREE.Bone> = {};
-  protected skin!: THREE.MeshStandardMaterial;
   private readonly now: Pose = { ...STAND, thigh: [0, 0], knee: [0, 0], arm: [0, 0], elbow: [0, 0] };
   private phase = Math.random() * 6;
   private seed = Math.random() * 9;
 
-  constructor(label: string, vestColor: number, helmetColor: number, skin: number, medic: boolean, detail: number, disposables: Disposable[]) {
-    const B = (name: string, parent: string | null, x: number, y: number, z: number) => {
-      const b = new THREE.Bone();
-      b.userData.at = new THREE.Vector3(x, y, z);
-      const p = parent ? this.bones[parent] : null;
-      b.position.set(x, y, z);
-      if (p) { b.position.sub(p.userData.at as THREE.Vector3); p.add(b); }
-      this.bones[name] = b;
-      return b;
-    };
-    const root = B('pelvis', null, 0, HIP_Y, 0);
-    B('spine', 'pelvis', 0, 1.0, -0.01);
-    B('chest', 'spine', 0, 1.22, -0.01);
-    B('head', 'chest', 0, 1.545, 0.006);
-    for (const s of [-1, 1]) {
-      const k = s < 0 ? 'L' : 'R';
-      B(`thigh${k}`, 'pelvis', s * 0.09, HIP_Y - 0.02, 0);
-      B(`shin${k}`, `thigh${k}`, s * 0.108, KNEE_Y, 0.02);
-      B(`foot${k}`, `shin${k}`, s * 0.118, ANKLE_Y, -0.024);
-      B(`arm${k}`, 'chest', s * 0.186, 1.42, -0.012);
-      B(`fore${k}`, `arm${k}`, s * 0.255, 1.145, -0.035);
-      B(`hand${k}`, `fore${k}`, s * WRIST[0], WRIST[1], WRIST[2]);
-      B(`fing${k}`, `hand${k}`, s * (WRIST[0] + HAND_DIR[0] * 0.088), WRIST[1] + HAND_DIR[1] * 0.088, WRIST[2] + HAND_DIR[2] * 0.088);
-    }
-    const names = Object.keys(this.bones);
-    this.group.add(root);
-    root.updateMatrixWorld(true);
-    const skeleton = new THREE.Skeleton(names.map((n) => this.bones[n]));
-    disposables.push(skeleton);
+  /** Speech, blink, frown and raised brows, 0 to 1. */
+  protected readonly look: number[];
+  private blinkIn = 1 + Math.random() * 3;
 
-    const armAxis = [capsule([0.186, 1.42, -0.012], [0.255, 1.145, -0.035], 0, 0), capsule([0.255, 1.145, -0.035], [0.262, 0.74, 0.06], 0, 0)];
-    const weigh = (src: THREE.BufferGeometry): THREE.BufferGeometry => {
-      const g = src.clone(), p = g.attributes.position, idx = new Uint16Array(p.count * 4), w = new Float32Array(p.count * 4);
-      const id = (n: string) => names.indexOf(n);
-      // Loose pieces first: a glove beside the thigh must follow the arm whole, and the trousers never
-      const parent = new Int32Array(p.count).map((_, i) => i), index = g.index;
-      const find = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
-      const at = (i: number) => (index ? index.getX(i) : i);
-      if (!index) {
-        const seen = new Map<string, number>();
-        for (let i = 0; i < p.count; i++) {
-          const key = `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`, o = seen.get(key);
-          if (o === undefined) seen.set(key, i); else parent[find(i)] = find(o);
-        }
-      }
-      for (let i = 0, n = index ? index.count : p.count; i < n; i += 3) { parent[find(at(i + 1))] = find(at(i)); parent[find(at(i + 2))] = find(at(i)); }
-      const lo = new Float32Array(p.count).fill(9), hi = new Float32Array(p.count).fill(-9), near = new Float32Array(p.count).fill(9);
-      for (let i = 0; i < p.count; i++) {
-        const c = find(i), y = p.getY(i);
-        lo[c] = Math.min(lo[c], y);
-        hi[c] = Math.max(hi[c], y);
-        near[c] = Math.min(near[c], Math.abs(p.getX(i)));
-      }
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = x < 0 ? 'L' : 'R', ax = Math.abs(x);
-        const list: Array<[string, number]> = [];
-        const da = Math.min(armAxis[0](ax, y, z), armAxis[1](ax, y, z));
-        // Sleeve and glove hang clear of the trunk; they only blend at the shoulder
-        const c = find(i), glove = near[c] > 0.17 && lo[c] < 0.8 && lo[c] > 0.5 && hi[c] < 1.02, trousers = hi[c] < 1.2 && !glove;
-        const arm = glove ? 1 : trousers ? 0 : y < 1.0 ? (da < 0.085 && ax > 0.19 ? 1 : 0) : smoothstep(ax - 0.15 - Math.max(0, 1.36 - y) * 0.04, 0, 0.055) * (da < 0.11 ? 1 : 0);
-        if (arm > 0) {
-          const f = smoothstep(1.2 - y, 0, 0.11);
-          // Wrist and knuckles
-          const t = (ax - WRIST[0]) * HAND_DIR[0] + (y - WRIST[1]) * HAND_DIR[1] + (z - WRIST[2]) * HAND_DIR[2];
-          const h = glove ? smoothstep(t, -0.012, 0.022) : 0, g2 = glove ? smoothstep(t, 0.083, 0.098) : 0;
-          list.push([`arm${k}`, arm * (1 - f)], [`fore${k}`, arm * f * (1 - h)], [`hand${k}`, arm * f * h * (1 - g2)], [`fing${k}`, arm * f * h * g2]);
-        }
-        const rest = 1 - arm;
-        if (rest > 0) {
-          if (y > 0.86) {
-            const up = smoothstep(y, 0.96, 1.12);
-            const leg = smoothstep(0.96 - y, 0, 0.1) * 0.5;
-            const ch = smoothstep(y, 1.12, 1.3);
-            list.push(['spine', rest * up * (1 - ch)], ['chest', rest * up * ch], ['pelvis', rest * (1 - up) * (1 - leg)], [`thigh${k}`, rest * (1 - up) * leg]);
-          } else {
-            const hip = smoothstep(0.86 - y, -0.02, 0.1), kn = smoothstep(KNEE_Y + 0.055 - y, 0, 0.11), an = smoothstep(ANKLE_Y + 0.06 - y, 0, 0.06);
-            const inner = smoothstep(ax, 0, 0.05);
-            list.push(['pelvis', rest * (1 - hip * lerp(0.5, 1, inner))], [`thigh${k}`, rest * hip * lerp(0.5, 1, inner) * (1 - kn)], [`shin${k}`, rest * hip * kn * (1 - an)], [`foot${k}`, rest * hip * kn * an]);
-          }
-        }
-        list.sort((a, b) => b[1] - a[1]);
-        let sum = 0;
-        for (let q = 0; q < 4; q++) sum += list[q]?.[1] ?? 0;
-        for (let q = 0; q < 4; q++) { idx[i * 4 + q] = list[q] ? id(list[q][0]) : 0; w[i * 4 + q] = (list[q]?.[1] ?? 0) / (sum || 1); }
-      }
-      g.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4));
-      g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
-      disposables.push(g);
-      return g;
-    };
-    const body = buildBody('crew', 0.0165 / detail);
-    const art = vestArt(vestColor, label);
-    const cloth = clothMaterial({ scale: 8, bump: 0.8, dust: 0.2 });
-    const vest = clothMaterial({ scale: 10, bump: 0.6, dust: 0.2, roughness: 0.8, decal: { map: art, rect: [-0.25, 0.96, 0.5, 0.56] } });
-    const hard = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.12 });
-    disposables.push(art, cloth, vest, hard);
-    for (const [g, m] of [[body.cloth, cloth], [body.vest, vest], [body.hard, hard]] as Array<[THREE.BufferGeometry, THREE.Material]>) {
-      const s = new THREE.SkinnedMesh(weigh(g), m);
-      s.castShadow = s.receiveShadow = true;
-      s.frustumCulled = false;
-      this.group.add(s);
-      s.bind(skeleton);
-    }
-    const head = buildHead(0.0062 / detail);
-    const skinMat = new THREE.MeshStandardMaterial({ color: skin, vertexColors: true, roughness: 0.62 });
-    const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15 });
-    const helmet = new THREE.MeshPhysicalMaterial({ color: helmetColor, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 });
-    helmet.color.multiplyScalar(0.82);
-    this.skin = skinMat;
-    disposables.push(skinMat, eyeMat, helmet);
-    for (const [g, m] of [[head.skin, skinMat], [head.eyes, eyeMat], [head.helmet, helmet], [head.hard, hard], [head.strap, hard]] as Array<[THREE.BufferGeometry, THREE.Material]>) {
-      const o = new THREE.Mesh(g, m);
-      o.castShadow = m !== eyeMat;
-      this.bones.head.add(o);
-    }
+  constructor(label: string, vestColor: number, helmetColor: number, who: Who, medic: boolean, detail: number, disposables: Disposable[], dress: Dress = 'rescate') {
+    Object.assign(this.bones, restBones());
+    this.group.add(this.bones.pelvis);
+    this.look = new Person(this.group, this.bones, { who, dress, cloth: medic ? 0x39424c : 0x2c3c55, vest: vestColor, helmet: helmetColor, label, near: detail < 0.8 ? 4.5 : 9 }, disposables).face;
+    this.look[2] = 0.15 + Math.random() * 0.25;
     if (medic) {
       const pack = blend(0.02, box([0, 0.25, -0.205], [0.155, 0.225, 0.085], 0.05), box([0, 0.16, -0.295], [0.11, 0.1, 0.03], 0.025));
       const g = tint(meshField(pack, [-0.2, -0.02, -0.36], [0.2, 0.52, -0.09], 0.011 / detail), (x, y, z, o) => {
         const cross = z < -0.28 && y > 0.29 && y < 0.41 && (Math.abs(x) < 0.018 || (Math.abs(y - 0.35) < 0.018 && Math.abs(x) < 0.055));
         o.setHex(cross ? 0xe8e8e6 : 0x8f1d1a);
       });
-      const o = new THREE.Mesh(g, hard);
+      const hard = clothMaterial({ scale: 10, bump: 0.6, dust: 0.25 }), o = new THREE.Mesh(g, hard);
+      disposables.push(hard);
       o.castShadow = true;
-      o.position.y = -0.22;
+      o.position.set(0, -0.22, 0.03);
       this.bones.chest.add(o);
       disposables.push(g);
     }
@@ -165,8 +57,15 @@ export class CrewFigure {
 
   public get pos(): THREE.Vector3 { return this.group.position; }
 
+  protected blink(dt: number): void {
+    this.blinkIn -= dt;
+    this.look[1] = this.blinkIn < 0.14 ? Math.sin((clamp(this.blinkIn, 0, 0.14) / 0.14) * Math.PI) : 0;
+    if (this.blinkIn <= 0) this.blinkIn = 1.8 + Math.random() * 3.6;
+  }
+
   /** speed: ground speed in m/s; act: what the hands and knees are doing. */
   public animate(dt: number, speed: number, act: 'stand' | 'carry' | 'kneel' | 'work' | 'duck' | 'pilot', time: number): void {
+    this.blink(dt);
     const t = { ...STAND, thigh: [...STAND.thigh], knee: [...STAND.knee], arm: [...STAND.arm], elbow: [...STAND.elbow] } as Pose;
     const p = this.now;
     if (speed > 0.08) {
@@ -234,7 +133,7 @@ export class CrewFigure {
   }
 }
 
-let litterCache: { frame: THREE.BufferGeometry; bed: THREE.BufferGeometry; blanket: THREE.BufferGeometry; hair: THREE.BufferGeometry } | null = null;
+let litterCache: { frame: THREE.BufferGeometry; bed: THREE.BufferGeometry } | null = null;
 
 /** Folding litter with carrying poles along z, and a person under a blanket when loaded. Origin at grip height. */
 export class Litter {
@@ -247,17 +146,7 @@ export class Litter {
       const frame = tint(meshField(poles, [-0.3, -0.05, -1.36], [0.3, 0.04, 1.36], 0.011), (_x, _y, z, o) => o.setHex(Math.abs(z) > 1.12 ? 0x17181a : 0x9aa0a4));
       const sheet: Field = (x, y, z) => smax(Math.abs(y + 0.075 * (1 - (x / 0.262) ** 2)) - 0.006, Math.max(Math.abs(x) - 0.27, Math.abs(z) - 0.96), 0.004) * 0.8;
       const bed = tint(meshField(sheet, [-0.29, -0.1, -0.98], [0.29, 0.03, 0.98], 0.012), 0xd9541a);
-      // Body under the blanket: shoulders, arms folded, knees a little up, feet
-      const body = blend(0.07, ellipsoid([0, 0.045, -0.42], [0.2, 0.11, 0.2]), ellipsoid([0, 0.03, -0.1], [0.175, 0.1, 0.24]), capsule([0.16, 0.02, -0.4], [0.1, 0.1, -0.1], 0.05, 0.04), capsule([-0.16, 0.02, -0.4], [-0.08, 0.1, -0.12], 0.05, 0.04),
-        limb(0.04, [[0.08, 0.02, 0.05], [0.09, 0.07, 0.4], [0.08, 0.0, 0.8]], [0.08, 0.062, 0.05]), limb(0.04, [[-0.08, 0.02, 0.05], [-0.09, 0.05, 0.4], [-0.08, 0.0, 0.8]], [0.08, 0.062, 0.05]), capsule([0.08, 0.03, 0.82], [0.09, 0.1, 0.84], 0.04, 0.035), capsule([-0.08, 0.03, 0.82], [-0.09, 0.1, 0.84], 0.04, 0.035));
-      const blanketF: Field = (x, y, z) => {
-        const drape = Math.max(body(x, y, z) - 0.012, -0.03 - y);
-        const flat = smax(Math.abs(y + 0.035 + Math.abs(x) * 0.12) - 0.01, Math.max(Math.abs(x) - 0.25, Math.abs(z - 0.14) - 0.78), 0.01);
-        return Math.min(drape, flat) + Math.sin(z * 31 + x * 14 + 2 * Math.sin(x * 22)) * 0.004;
-      };
-      const blanket = tint(meshField(blanketF, [-0.28, -0.1, -0.68], [0.28, 0.2, 0.96], 0.013), (_x, _y, z, o) => o.setHex(z < -0.56 ? 0xc9c4b8 : 0x5b6a4e));
-      const hair = tint(meshField((x, y, z) => smax(ellipsoid([0, 0.118, -0.018], [0.083, 0.099, 0.1])(x, y, z), Math.max(0, z) * 1.3 + 0.085 - y - Math.max(0, -z) * 1.15, 0.006), [-0.11, -0.02, -0.14], [0.11, 0.24, 0.12], 0.009), 0xffffff);
-      litterCache = { frame, bed, blanket, hair };
+      litterCache = { frame, bed };
     }
     const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.5 });
     const fabric = clothMaterial({ scale: 12, bump: 0.5, dust: 0.25 });
@@ -269,24 +158,19 @@ export class Litter {
     };
     add(litterCache.frame, metal, this.group);
     add(litterCache.bed, fabric, this.group);
-    add(litterCache.blanket, fabric, this.patient);
-    const head = buildHead(0.0075);
-    const pick = Math.abs(Math.floor(seed * 7.3));
-    const skin = new THREE.MeshStandardMaterial({ color: SKINS[pick % SKINS.length], vertexColors: true, roughness: 0.78 });
-    skin.color.lerp(new THREE.Color(0x9a9082), 0.25);
-    const eye = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15 });
-    const hair = new THREE.MeshStandardMaterial({ color: new THREE.Color([0x1c1512, 0x2c1e15, 0x4a3524][pick % 3]).lerp(new THREE.Color(0x8d8578), 0.25), vertexColors: true, roughness: 0.95 });
-    const h = new THREE.Group();
+    const wool = clothMaterial({ scale: 6, bump: 0.8, dust: 0.3 });
+    wool.vertexColors = false;
+    wool.color.setHex(0x5b6a4e);
+    disposables.push(wool);
+    this.patient.add(plainMesh('manta', wool));
+    const h = looseHead((['raul', 'elias', 'ana', 'tomas', 'marta'] as Who[])[Math.abs(Math.floor(seed * 7.3)) % 5], disposables, 0.3);
     // Lying face up, crown towards -z
     h.rotation.x = -Math.PI / 2;
     h.position.set(0, -0.005, -0.62);
-    add(head.skin, skin, h);
-    add(head.eyes, eye, h);
-    add(litterCache.hair, hair, h);
     this.patient.add(h);
     this.patient.visible = false;
     this.group.add(this.patient);
-    disposables.push(metal, fabric, skin, eye, hair);
+    disposables.push(metal, fabric);
   }
 
   public load(): void { this.patient.visible = true; }
@@ -324,9 +208,9 @@ export class ExtractionCrew {
 
   constructor(private readonly field: SolidField, private readonly home: THREE.Vector3, private readonly homeYaw: number, private readonly avoid: Array<[number, number]>, private readonly detail: number) {
     this.people.push(
-      new CrewFigure('RESCATE', 0xe85d04, 0xe0b81e, SKINS[1], false, detail, this.disposables),
-      new CrewFigure('RESCATE', 0xe85d04, 0xe0b81e, SKINS[0], false, detail, this.disposables),
-      new CrewFigure('MEDICO', 0xb3261e, 0xf1f1ee, SKINS[3], true, detail, this.disposables)
+      new CrewFigure('RESCATE', 0xe85d04, 0xe0b81e, 'tomas', false, detail, this.disposables),
+      new CrewFigure('RESCATE', 0xe85d04, 0xe0b81e, 'raul', false, detail, this.disposables),
+      new CrewFigure('MEDICO', 0xb3261e, 0xf1f1ee, 'ana', true, detail, this.disposables)
     );
     for (const p of this.people) this.root.add(p.group);
     this.litter = this.newLitter();

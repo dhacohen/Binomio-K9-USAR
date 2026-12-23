@@ -350,10 +350,10 @@ export class SARGameEngine {
     this.isSoftwareGl = detectSoftwareGl();
     this.isHandheld = detectHandheld();
     this.k9Quality = this.isSoftwareGl
-      ? { detail: 0.7, shells: 5 }
+      ? { detail: 0.7, shells: 5, locks: 3500 }
       : this.isHandheld
-        ? { detail: 0.78, shells: 8 }
-        : { detail: 1, shells: 16 };
+        ? { detail: 0.78, shells: 8, locks: 7000 }
+        : { detail: 1, shells: 16, locks: 14000 };
     this.maxPixelRatio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, this.isHandheld ? 1.6 : 2);
     this.pixelRatio = this.maxPixelRatio;
     this.audio = new SARAudioEngine();
@@ -820,7 +820,7 @@ export class SARGameEngine {
     // Officer in charge, by the command tent, with the sector on a whiteboard
     const ic = this.world.usarNpcs.find((n) => n.role === 'ic')?.group.position ?? null;
     const q3 = this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.7 : 1;
-    this.post = new CommandPost(f, this.playerPos, ic, [...npcs, ...this.boards.posts.map((p): [number, number] => [p[0], p[1]])], scenario.playRadius, q3, this.maxAnisotropy, 0xd2a07e);
+    this.post = new CommandPost(f, this.playerPos, ic, [...npcs, ...this.boards.posts.map((p): [number, number] => [p[0], p[1]])], scenario.playRadius, q3, this.maxAnisotropy);
     this.scene.add(this.post.root);
     this.redrawBoard();
     npcs.push(...this.post.posts.map((p): [number, number] => [p[0], p[1]]), [this.post.spot.x, this.post.spot.z]);
@@ -847,7 +847,7 @@ export class SARGameEngine {
     this.activity = new SceneActivity({
       field: f, world: this.world.group, ground: this.world.groundHeightAt, areas: this.areas, base: [zone.position[0], zone.position[2]],
       posts: [...npcs, [pl.x, pl.z], [home.x, home.z], [zone.position[0], zone.position[2]]], route: (from, x, z) => crew.route(from, x, z), radius: scenario.playRadius, detail: this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.55 : 0.85,
-      skins: [0xd9a581, 0xc08a63, 0xa06a47, 0x7d5136, 0xe0b594], practice: Boolean(scenario.isTraining),
+      practice: Boolean(scenario.isTraining),
     });
     this.scene.add(this.activity.root);
     crew.onLoaded = () => this.activity?.release();

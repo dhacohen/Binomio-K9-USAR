@@ -41,10 +41,10 @@ export class CommandPost {
   private lookBoard = 0;
   private twoSide = 0;
 
-  constructor(private readonly field: SolidField, start: THREE.Vector3, near: THREE.Vector3 | null, private readonly taken: Array<[number, number]>, private readonly radius: number, detail: number, anisotropy: number, skin: number) {
+  constructor(private readonly field: SolidField, start: THREE.Vector3, near: THREE.Vector3 | null, private readonly taken: Array<[number, number]>, private readonly radius: number, detail: number, anisotropy: number) {
     this.place(start, near, taken);
     const g = Math.atan2(this.spot.x - this.at.x, this.spot.z - this.at.z);
-    this.officer = new Actor('COMANDO', 0xf1f1ec, 0xf8fafc, skin, false, detail, this.own);
+    this.officer = new Actor('COMANDO', 0xf1f1ec, 0xf8fafc, 'jefe', false, detail, this.own, 'base');
     this.officer.place(this.at.x, this.at.y, this.at.z, g, (x, z, y) => field.floor(x, z, y, 0.5));
     this.root.add(this.officer.group);
 

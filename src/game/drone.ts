@@ -53,7 +53,7 @@ export class SurveyDrone {
     this.cam = new THREE.OrthographicCamera(-half, half, half, -half, 1, 90);
     this.cam.up.set(0, 0, -1);
     this.build();
-    this.pilot = new CrewFigure('PILOTO', 0x1d4e89, 0xf2f2ee, 0xb98a68, false, detail, this.disposables);
+    this.pilot = new CrewFigure('PILOTO', 0x1d4e89, 0xf2f2ee, 'marta', false, detail, this.disposables, 'base');
     this.pilot.group.position.copy(pilotAt);
     // Controller with its screen, held in front at chest height
     const caseGeo = new RoundedBoxGeometry(0.27, 0.035, 0.12, 3, 0.012), glassGeo = new THREE.PlaneGeometry(0.15, 0.085), stickGeo = new THREE.CylinderGeometry(0.005, 0.007, 0.022, 10);

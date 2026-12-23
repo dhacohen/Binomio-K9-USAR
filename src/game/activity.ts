@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CrewFigure } from './crew';
+import { CREW } from './people';
 import { SolidField } from './solids';
 import { createDustPlumeTexture } from './textures';
 import { Language, WeatherSpec } from './types';
@@ -51,7 +52,6 @@ export interface ActivitySetup {
   route: (from: THREE.Vector3, x: number, z: number) => THREE.Vector3[] | null;
   radius: number;
   detail: number;
-  skins: number[];
   /** A practice yard has no second team and no patients to take away. */
   practice: boolean;
 }
@@ -188,7 +188,7 @@ export class SceneActivity {
     const starts = [near(o.base[0] - 6, o.base[1] + 3), near(o.base[0] + 7, o.base[1] - 1.5)];
     starts.forEach((at, i) => {
       if (!at || (o.detail < 0.7 && i > 0)) return;
-      const w = new CrewFigure(i ? 'APOYO' : 'LOGISTICA', i ? 0x2f6fa3 : 0x3d8a4e, i ? 0xf1f1ee : 0x2f8f4e, o.skins[(i + 2) % o.skins.length], false, o.detail, this.disposables);
+      const w = new CrewFigure(i ? 'APOYO' : 'LOGISTICA', i ? 0x2f6fa3 : 0x3d8a4e, i ? 0xf1f1ee : 0x2f8f4e, CREW[i ? 4 : 1], false, o.detail, this.disposables, 'base');
       w.pos.set(at[0], o.field.floor(at[0], at[1], o.ground(at[0], at[1]), 0.8), at[1]);
       this.root.add(w.group);
       this.walkers.push({ who: w, path: [], i: 0, wait: 1.5 + i * 4, v: 0, stop: i });
@@ -229,7 +229,7 @@ export class SceneActivity {
     const spots: Array<[number, number, boolean]> = [[-0.75, -1.15, false], [0.65, -1.25, false], [2.2, -0.9, true]];
     for (const [s, f, carrier] of spots.slice(0, o.detail < 0.7 ? 2 : 3)) {
       const x = S.x + side.x * s + out.x * f, z = S.z + side.z * s + out.z * f;
-      const w = new CrewFigure('EQUIPO 2', 0x2f6fa3, 0xd8dadb, o.skins[(this.team.length * 2 + 1) % o.skins.length], false, o.detail, this.disposables);
+      const w = new CrewFigure('EQUIPO 2', 0x2f6fa3, 0xd8dadb, CREW[[1, 3, 5][this.team.length % 3]], false, o.detail, this.disposables);
       w.pos.set(x, o.ground(x, z), z);
       const yaw = Math.atan2(out.x, out.z);
       w.group.rotation.y = yaw;

@@ -791,6 +791,13 @@ export class K9UnitModel {
           f.plant.y = this.groundAt(f.plant.x, f.plant.z);
         }
         f.swing = 0;
+        // A leg reaches only so far: in a hard turn or a sudden stop the paw drags along instead of stretching
+        this.toWorld(_v1, _v2);
+        const ox = f.plant.x - _v2.x, oz = f.plant.z - _v2.z, od = Math.hypot(ox, oz), far = 0.17 * h + u * stanceT * 0.62;
+        if (od > far) {
+          f.plant.x = _v2.x + (ox / od) * far; f.plant.z = _v2.z + (oz / od) * far;
+          f.plant.y = this.groundAt(f.plant.x, f.plant.z);
+        }
         f.now.copy(f.plant);
         f.curl = damp(f.curl, 0, 26, dt);
       } else {
@@ -870,7 +877,7 @@ export class K9UnitModel {
     const trackCrouch = Math.max(this.crouch, this.tuckB);
     let pY = lerp(standY + hB - trackCrouch, 0.162 * h + hB, this.wSit);
     pY = lerp(pY, 0.152 * h + hB, this.wDown);
-    let pP = -slope + galPitch + clamp(-this.accel * 0.013, -0.13, 0.15) + this.poke * 0.23 + Math.atan2(this.tuckF - Math.max(this.tuckB, this.crouch * 0.6), 0.44 * l) * (this.tuckF + this.tuckB > 0.005 ? 1 : 0);
+    let pP = -slope + galPitch + clamp(-this.accel * 0.013, -0.13, 0.15) + this.poke * (0.3 - 0.36 * this.noseHigh) + Math.atan2(this.tuckF - Math.max(this.tuckB, this.crouch * 0.6), 0.44 * l) * (this.tuckF + this.tuckB > 0.005 ? 1 : 0);
     pP = lerp(pP, -0.94 - slope, this.wSit);
     pP = lerp(pP, -0.13 - slope, this.wDown);
     pP += (this.digW * 0.1 + this.wDrink * 0.14) - this.barkPose * 0.055 + this.wPlay * (0.12 + Math.sin(timeSec * 9) * 0.05);
@@ -914,22 +921,22 @@ export class K9UnitModel {
     if (moving) { neckE = 0.28 + 0.24 * clamp(u / 4, 0, 1); headP = 0.06; }
     if (state === 'searching' || state === 'fan_searching' || state === 'directed') {
       // Air scenting: nose about level with the back, sampling side to side
-      neckE = lerp(1.12, 0.1, this.noseHigh);
-      headP = lerp(0.62, -0.2, this.noseHigh);
+      neckE = lerp(1.46, 0.1, Math.min(1, this.noseHigh * 1.08));
+      headP = lerp(0.72, -0.2, Math.min(1, this.noseHigh * 1.08));
       headY = P?.headYaw ?? 0;
     } else if (state === 'scent_tracking') {
-      neckE = lerp(1.08, 0.2, this.noseHigh);
-      headP = lerp(0.62, -0.2, this.noseHigh);
+      neckE = lerp(1.48, 0.2, Math.min(1, this.noseHigh * 1.08));
+      headP = lerp(0.74, -0.2, Math.min(1, this.noseHigh * 1.08));
       headY = P?.headYaw ?? 0;
     } else if (alert) {
       neckE = 0.18 + this.digW * 0.8;
       headP = 0.3 + this.digW * 0.3;
     } else if (state === 'false_interest') {
-      neckE = 1.1; headP = 0.72; headY = Math.sin(seek * 3.2) * 0.3;
+      neckE = lerp(1.14, 0.4, this.noseHigh); headP = lerp(0.72, 0.1, this.noseHigh); headY = P?.headYaw ?? 0;
     } else if (isDown) { neckE = 0.42; headP = 0.1; }
     else if (sit) { neckE = 0.02; headP = 0.0; headY = Math.sin(seek * 0.37) * 0.35 * (fract(seek * 0.06) > 0.4 ? 1 : 0.1); }
-    neckE = lerp(neckE, 1.1, this.poke);
-    headP = lerp(headP, 0.6 + Math.sin(timeSec * 7.3) * 0.05, this.poke);
+    neckE = lerp(neckE, 1.5 - this.noseHigh * 1.3, this.poke);
+    headP = lerp(headP, 0.66 - this.noseHigh * 0.8 + Math.sin(timeSec * 7.3) * 0.05, this.poke);
     // Under a roof the head goes no higher than the back
     const squeeze = clamp((1.02 * h - Math.min(this.headroom, 9)) / 0.3, 0, 1);
     neckE = lerp(neckE, Math.max(neckE, 0.86), squeeze);
@@ -955,9 +962,9 @@ export class K9UnitModel {
     // Sniffing: quick shallow nods while working scent
     this.sniff += dt * 5.4 * Math.PI * 2;
     const sn = (state === 'scent_tracking' || state === 'searching' || state === 'fan_searching' || state === 'false_interest') && heatStress < 72 ? Math.sin(this.sniff) * (0.012 + this.poke * 0.02 + (1 - clamp(this.noseHigh, 0, 1)) * 0.012) : 0;
-    this.neckE = damp(this.neckE, neckE, 6, dt);
-    this.headP = damp(this.headP, headP, 7.5, dt);
-    this.headY = damp(this.headY, headY, 6.5, dt);
+    this.neckE = damp(this.neckE, neckE, 9.5, dt);
+    this.headP = damp(this.headP, headP, 11, dt);
+    this.headY = damp(this.headY, headY, 11, dt);
 
     if (this.env.solidAt) {
       // The head goes where there is room for it: up, down or aside, whichever is the smallest change
@@ -1063,7 +1070,7 @@ export class K9UnitModel {
     this.tailLift = damp(this.tailLift, tl, 7, dt);
     for (let i = 0; i < 5; i++) {
       // At a gallop the tail pumps: up as the back rounds, level as it stretches
-      const pump = -(0.25 + Math.sin(ph + 0.8)) * 0.42 * gallopW * (i === 0 ? 0.8 : i === 1 ? 0.45 : 0.1);
+      const pump = -(0.4 + Math.sin(ph + 0.8)) * 0.66 * gallopW * (i === 0 ? 0.8 : i === 1 ? 0.45 : 0.1);
       const lift = pump + this.tailLift * (i === 0 ? 0.62 : i === 1 ? 0.3 : 0.13) + (i === 0 ? this.wSit * -0.72 : this.wSit * -0.12);
       const w = Math.sin(this.wagPh - i * 0.62) * wagA * (i === 0 ? 0.9 : 0.55) - this.yawRate * 0.035;
       this.bones[`tail${i}` as BoneName].quaternion.setFromEuler(new THREE.Euler(-lift, w, 0, 'YXZ'));

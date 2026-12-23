@@ -89,6 +89,10 @@ export class K9Brain {
   private scan = 0;
   private scanTo = 0;
   private scanT = 0;
+  private nodT = 1;
+  private nodDown = false;
+  private nodDeep = 1;
+  private nodV = 0;
   private circleDir = 1;
   private faceYaw = 0;
   private sinceStop = 0;
@@ -164,8 +168,32 @@ export class K9Brain {
       this.scanT = rnd(0.22, 1.1) / busy;
       this.scanTo = Math.random() < 0.3 ? rnd(-0.12, 0.12) : (this.scanTo > 0 ? -1 : 1) * rnd(0.25, 1) * (Math.random() < 0.2 ? -1 : 1) * wide;
     }
-    this.scan += (this.scanTo - this.scan) * (1 - Math.exp(-dt * rnd(5, 9)));
+    this.scan += (this.scanTo - this.scan) * (1 - Math.exp(-dt * rnd(8, 14)));
     return this.scan;
+  }
+
+  /** Drops the nose for a quick check of something on the ground, then lifts it again: uneven and never on a beat. */
+  private nod(dt: number, often: number): number {
+    this.nodT -= dt;
+    if (this.nodT <= 0) {
+      this.nodDown = !this.nodDown && Math.random() < 0.85;
+      this.nodT = this.nodDown ? rnd(0.18, 0.75) : rnd(0.35, 2.4) / often;
+      this.nodDeep = rnd(0.55, 1);
+    }
+    this.nodV += ((this.nodDown ? this.nodDeep : 0) - this.nodV) * (1 - Math.exp(-dt * 11));
+    return this.nodV;
+  }
+
+  /** Hind feet planted, chest down, muzzle in and out of the gap: never still for more than a few tenths of a second. */
+  public sniffGap(dt: number, keen: number): K9Posture {
+    const P = this.posture, dip = this.nod(dt, 3.2);
+    P.gesture = 'poke';
+    P.noseHigh = clamp(0.5 * (1 - dip) + this.nose.step(dt) * 0.8, 0, 0.7);
+    P.headYaw = this.look(dt, 0.75, 2.4);
+    P.low = 0.25 + 0.5 * dip;
+    P.tail = clamp(keen + 0.25 * dip, 0, 1);
+    P.glance = false;
+    return P;
   }
 
   private change(i: BrainInput): void {
@@ -287,12 +315,8 @@ export class K9Brain {
         // Muzzle into the gap, a few seconds of sniffing
         if (this.moodT > 2.6) { this.moodT = rnd(0.7, 2.5); this.faceYaw = this.tightest(); }
         this.sinceStop = 0;
-        P.gesture = 'poke';
-        P.noseHigh = clamp(0.08 + nd, 0, 0.4);
-        P.headYaw = this.look(i.dt, 0.45, 1.8);
-        P.low = 0.5;
-        P.tail = 0.25;
-        return { heading: this.faceYaw, speed: 0, turn: 2.6, accel: 5 };
+        this.sniffGap(i.dt, 0.35);
+        return { heading: this.faceYaw + veer * 1.5, speed: 0, turn: 2.6, accel: 5 };
       }
       this.goalFor(i);
       d = Math.hypot(this.gx - b.x, this.gz - b.z);
@@ -312,6 +336,11 @@ export class K9Brain {
     else if (this.mood === 'edges' || this.mood === 'poke') { v = i.walk * 1.05; accel = 3.2; turn = 3.2; P.noseHigh = clamp(0.16 + nd, 0, 0.6); P.headYaw = this.look(i.dt, 0.6, 1.6); P.low = 0.25; P.tail = 0.05; }
     else if (this.mood === 'return') { v = i.trot * 1.15; P.noseHigh = 0.6; P.headYaw = this.look(i.dt, 0.4, 0.7); P.glance = Math.random() < 0.5 && this.moodT > 5; P.tail = 0.3; }
     else { v = i.trot; P.noseHigh = clamp(0.6 + nd * 1.6, 0, 1); P.headYaw = this.look(i.dt, 0.62, 1); P.tail = 0.2; }
+    if (this.mood !== 'range') {
+      const dip = this.nod(i.dt, room < 1 ? 1.6 : 0.8);
+      P.noseHigh *= 1 - 0.9 * dip;
+      v *= 1 - 0.3 * dip;
+    }
     v *= this.pace * this.temper * drift * (1 - 0.5 * hint);
     // Careful between tight walls and under roofs, collected before a jump, easing into the goal
     if (room < 0.55) v = Math.min(v, 1.5 + room * 1.6);
@@ -377,7 +406,10 @@ export class K9Brain {
       if (deciding) v *= 0.52;
       const c = clamp((way - 1.2) / 3.2, 0, 1);
       P.noseHigh = clamp((deciding ? 0.45 : 0.9) * c + 0.03 + nd * (0.4 + c), 0, 1);
-      P.headYaw = this.look(i.dt, 0.28 + 0.5 * (1 - strong), 1.8) + clamp((l - r) * 3, -0.5, 0.5);
+      const dip = this.nod(i.dt, 1.3);
+      P.noseHigh *= 1 - 0.85 * dip;
+      v *= 1 - 0.25 * dip;
+      P.headYaw = this.look(i.dt, 0.42 + 0.45 * (1 - strong), 2.2) + clamp((l - r) * 3, -0.5, 0.5);
       P.low = 0.55 * (1 - c);
       if (f.headroom(b.x, b.z, b.y) < 0.95) v = Math.min(v, 0.7);
       if (b.jumpAhead) v = Math.min(v, 1.4);

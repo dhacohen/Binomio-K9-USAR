@@ -1585,7 +1585,7 @@ export class SARGameEngine {
         else { heading = h; speedGoal = 0.85; turnRate = 5; }
       }
       const resting = this.k9BarkTimer > 0.7 && !this.k9AlertSpot;
-      if (resting && this.k9AlertPoke) { posture.gesture = 'poke'; posture.noseHigh = 0; }
+      if (resting && this.k9AlertPoke) posture = this.brain.sniffGap(dt, 0.8);
       posture.glance = resting && !this.k9AlertPoke;
       posture.tail = 1;
       look = posture.gesture === 'poke' ? null : resting ? atHandler() : _vecC.set(vPos[0], body.y + 0.25, vPos[2]);
@@ -1604,11 +1604,23 @@ export class SARGameEngine {
       still();
       const vPos = this.k9ActiveVictim.spec.position;
       this.k9AlertT -= dt;
-      if (this.k9AlertT <= 0) { this.k9AlertT = 0.6 + Math.random() * 1.5; this.k9AlertYaw = (Math.random() - 0.5) * 1.1; }
+      if (this.k9AlertT <= 0) {
+        // Checks it from several sides, nose in and out, without committing
+        this.k9AlertT = 0.4 + Math.random() * 1.3;
+        this.k9AlertYaw = (Math.random() - 0.5) * 1.3;
+        this.k9AlertPoke = Math.random() < 0.6;
+        const near = (this.accessPoints[this.world.victimNodes.indexOf(this.k9ActiveVictim)] ?? []).filter((p) => { const d = Math.hypot(p.x - body.x, p.z - body.z); return d > 0.35 && d < 1.8; });
+        this.k9AlertSpot = Math.random() < 0.45 && near.length ? near[Math.floor(Math.random() * near.length)] : null;
+      }
       heading = Math.atan2(vPos[0] - body.x, vPos[2] - body.z) + this.k9AlertYaw;
       turnRate = 2;
-      look = _vecC.set(vPos[0], body.y, vPos[2]);
-      posture.noseHigh = 0;
+      if (this.k9AlertPoke && !this.k9AlertSpot) posture = this.brain.sniffGap(dt, 0.05);
+      else { posture.noseHigh = 0.35; posture.headYaw = this.k9AlertYaw * 0.8; posture.tail = 0.12; }
+      if (this.k9AlertSpot) {
+        const h = body.steer(dt, this.k9AlertSpot.x, this.k9AlertSpot.z, this.k9AlertSpot.y);
+        if (h === null || body.left < 0.2) this.k9AlertSpot = null;
+        else { heading = h; speedGoal = 0.7; turnRate = 4; look = null; }
+      }
       this.k9BarkTimer -= dt;
       if (this.k9BarkTimer <= 0) {
         // After assessing it, a trained dog leaves dead scent on its own
@@ -1634,11 +1646,7 @@ export class SARGameEngine {
         this.k9Command = 'search';
       } else if (this.k9PinpointTimer > 0 || (dist < 0.5 && Math.abs(ap.y - body.y) < 0.4) || (this.k9NearT > 13 && dist < 3)) {
         // Pinpoints nose-down at the opening before it commits
-        still();
-        posture.noseHigh = 0;
-        posture.gesture = 'poke';
-        posture.low = 0.5;
-        posture.tail = 0.9;
+        posture = this.brain.sniffGap(dt, 0.75);
         heading = Math.atan2(v.spec.position[0] - body.x, v.spec.position[2] - body.z) + Math.sin(this.k9PinpointTimer * 3.1) * 0.22;
         turnRate = 2.6;
         this.k9PinpointTimer += dt;
@@ -1701,7 +1709,7 @@ export class SARGameEngine {
     noseHigh = posture.noseHigh;
     if (this.k9Speed > 0.15 && this.k9State !== 'heel') noseHigh = THREE.MathUtils.lerp(noseHigh, Math.min(noseHigh, 0.32), broken);
     if (posture.glance && !look) look = atHandler();
-    this.k9NoseHigh = THREE.MathUtils.damp(this.k9NoseHigh, noseHigh, 4.5, dt);
+    this.k9NoseHigh = THREE.MathUtils.damp(this.k9NoseHigh, noseHigh, 9, dt);
     this.k9.setNoseHigh(this.k9NoseHigh);
     this.k9.setLookTarget(look);
     this.k9.setPosture(posture);

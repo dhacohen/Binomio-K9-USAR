@@ -339,7 +339,9 @@ export function buildDebris(
     for (const [cx, cz, cr] of clear) if (Math.hypot(x - cx, z - cz) < cr) return null;
     return [x, z, near];
   };
-  for (const g of shapes) {
+  for (const [kind, g] of shapes.entries()) {
+    // Flat flakes lie flat, half set into the ground, instead of balancing on a corner
+    const flat = kind === 1 || kind === 3;
     const n = Math.round(620 * density);
     const im = new THREE.InstancedMesh(g, mat, n);
     let k = 0;
@@ -347,8 +349,9 @@ export function buildDebris(
       const p = place();
       if (!p) continue;
       const s = 0.028 + Math.pow(rand(), 3.6) * (0.3 + p[2] * 0.7);
-      d.position.set(p[0], height(p[0], p[1]) + s * 0.12, p[1]);
-      d.rotation.set((rand() - 0.5) * 0.9, rand() * Math.PI * 2, (rand() - 0.5) * 0.9);
+      d.position.set(p[0], height(p[0], p[1]) + s * (flat ? -0.01 : 0.1), p[1]);
+      const tilt = flat ? 0.24 : 0.9;
+      d.rotation.set((rand() - 0.5) * tilt, rand() * Math.PI * 2, (rand() - 0.5) * tilt);
       d.scale.setScalar(s);
       d.updateMatrix();
       im.setMatrixAt(k, d.matrix);

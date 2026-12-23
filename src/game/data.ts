@@ -1461,6 +1461,20 @@ export const UI_TEXT: Record<
     msgK9InVoid: string;
     msgLetHimWork: string;
     msgHarnessOff: string;
+    msgMarkedClear: string;
+    msgCoverMore: string;
+    msgExtracted: string;
+    reportPrompt: string;
+    markClearPrompt: string;
+    utilOrders: string;
+    utilReport: string;
+    areaLabel: string;
+    areasLabel: string;
+    coveredLabel: string;
+    locatedLabel: string;
+    extractedLabel: string;
+    trainStepReport: string;
+    extraction: Record<string, string>;
     msgHarnessFar: string;
     msgGoToDog: string;
     msgNothingToMark: string;
@@ -1510,7 +1524,7 @@ export const UI_TEXT: Record<
     changeSetup: 'Cambiar configuración',
     pausedTitle: 'Misión en pausa',
     clickToLook: 'Clic para capturar vista · o arrastra para girar',
-    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · T Vista del perro · M Marcar · H Ocultar',
+    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · T Vista del perro · M Marcar · O Comando · H Ocultar',
     statScent: 'Olfato',
     statSpeed: 'Velocidad',
     statStamina: 'Resistencia',
@@ -1551,7 +1565,7 @@ export const UI_TEXT: Record<
     aftershockWarn: 'Réplica sísmica activa',
     aftershockSafeHint: 'Ordene [4] Quieto y agáchese [C]',
     markPrompt: 'Pintar marcaje INSARAG',
-    confirmPrompt: 'Confirmar sobreviviente',
+    confirmPrompt: 'Confirmar persona viva',
     dismissPrompt: 'Registrar foco falso',
     states: {
       heel: 'Junto al guía',
@@ -1573,7 +1587,7 @@ export const UI_TEXT: Record<
     msgStay: 'Posición mantenida. El perro espera orden.',
     msgBark: 'Orden de ladrido enviada. Escuche el eco dentro del hueco.',
     msgHydrate: 'Hidratación administrada. Baja el estrés térmico.',
-    msgMarked: 'Marcaje estructural INSARAG pintado en el acceso.',
+    msgMarked: 'V de víctima pintada en el acceso. Reporte a comando con [O].',
     msgConfirmed: 'Sobreviviente confirmado y perro premiado. Pinte la V de víctima con [M].',
     msgFalseAlert: 'Falsa alarma registrada. Verifique persistencia del ladrido.',
     msgDismissed: 'Foco de olor residual descartado correctamente.',
@@ -1582,10 +1596,24 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Réplica finalizada. Binomio asegurado sin incidentes.',
     msgAftershockRisk: 'Réplica finalizada. Mantener al perro en espera evita lesiones.',
     msgMissionComplete: 'Sector despejado y marcado bajo metodología INSARAG.',
-    msgDogAlert: 'Ladrido sostenido en la fuente. Llegue hasta el perro, inspeccione con [T] y confirme con [X].',
+    msgDogAlert: 'Ladrido sostenido en la fuente. Llegue hasta el perro y confirme con [X]. No hace falta ver a la persona.',
     msgDogInterest: 'Olfateo breve e inestable. Posible distracción: evalúe antes de marcar.',
     msgK9CamOn: 'Vista a la altura de los ojos del perro.',
     msgK9CamOff: 'Retorno a perspectiva del guía.',
+    msgMarkedClear: 'Resultado pintado: sin personas. Repórtelo a comando con [O].',
+    msgCoverMore: '{c} cubierta al {p}%. Siga hasta que el perro la recorra casi toda.',
+    msgExtracted: '{c}: persona entregada al puesto médico.',
+    reportPrompt: 'Reportar a comando',
+    markClearPrompt: 'Pintar área sin personas',
+    utilOrders: 'Órdenes',
+    utilReport: 'Reportar',
+    areaLabel: 'Área',
+    areasLabel: 'Áreas',
+    coveredLabel: 'cubierto',
+    locatedLabel: 'Localizadas',
+    extractedLabel: 'Extraídas',
+    trainStepReport: 'Reportar el área a comando [O]',
+    extraction: { queued: 'extracción avisada', moving: 'extracción en camino', working: 'liberando a la persona', carrying: 'camilla en camino', done: 'persona entregada' },
     msgHarnessOff: 'Le quita el arnés: el perro busca libre, sin nada que se enganche.',
     msgHarnessFar: 'El perro no llega hasta usted. Acérquese para quitarle el arnés.',
     msgLetHimWork: 'El perro ya está en el olor. No le hable: déjelo trabajar y lea su conducta.',
@@ -1634,7 +1662,7 @@ export const UI_TEXT: Record<
     changeSetup: 'Change loadout',
     pausedTitle: 'Mission paused',
     clickToLook: 'Click to lock view · or drag mouse to look',
-    controlsSummary: 'WASD move · Shift jog · C crouch · 1 Advance · 2 Direct · Q Fan · B Bark · T Dog view · M Mark · H Hide',
+    controlsSummary: 'WASD move · Shift jog · C crouch · 1 Advance · 2 Direct · Q Fan · B Bark · T Dog view · M Mark · O Command · H Hide',
     statScent: 'Scent',
     statSpeed: 'Speed',
     statStamina: 'Stamina',
@@ -1675,7 +1703,7 @@ export const UI_TEXT: Record<
     aftershockWarn: 'Active aftershock',
     aftershockSafeHint: 'Command [4] Stay and crouch [C]',
     markPrompt: 'Paint INSARAG marking',
-    confirmPrompt: 'Confirm live survivor',
+    confirmPrompt: 'Confirm live person',
     dismissPrompt: 'Log false scent pocket',
     states: {
       heel: 'At heel',
@@ -1697,7 +1725,7 @@ export const UI_TEXT: Record<
     msgStay: 'Position held. Dog awaiting command.',
     msgBark: 'Bark command sent. Listen for echo inside the void.',
     msgHydrate: 'Water administered. Thermal stress decreasing.',
-    msgMarked: 'INSARAG structural marking painted on void access.',
+    msgMarked: 'Victim V painted at the access. Report to command with [O].',
     msgConfirmed: 'Live survivor confirmed and dog rewarded. Paint the victim V with [M].',
     msgFalseAlert: 'False alert logged. Verify sustained bark before calling.',
     msgDismissed: 'Residual false scent pocket properly cleared.',
@@ -1706,10 +1734,24 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Aftershock ended. Team secured without incident.',
     msgAftershockRisk: 'Aftershock ended. Holding Stay protects the dog from debris.',
     msgMissionComplete: 'Sector cleared and marked under INSARAG protocol.',
-    msgDogAlert: 'Sustained bark at the source. Reach the dog, inspect with [T] and confirm with [X].',
+    msgDogAlert: 'Sustained bark at the source. Reach the dog and confirm with [X]. You do not need to see the person.',
     msgDogInterest: 'Brief, unstable sniffing. Likely distraction—verify before calling.',
     msgK9CamOn: "View from the dog's eye level.",
     msgK9CamOff: 'Returned to handler perspective.',
+    msgMarkedClear: 'Result painted: nobody here. Report it to command with [O].',
+    msgCoverMore: '{c} is {p}% covered. Keep going until the dog has worked nearly all of it.',
+    msgExtracted: '{c}: person handed over to the medical post.',
+    reportPrompt: 'Report to command',
+    markClearPrompt: 'Paint area: nobody here',
+    utilOrders: 'Orders',
+    utilReport: 'Report',
+    areaLabel: 'Area',
+    areasLabel: 'Areas',
+    coveredLabel: 'covered',
+    locatedLabel: 'Located',
+    extractedLabel: 'Extracted',
+    trainStepReport: 'Report the area to command [O]',
+    extraction: { queued: 'extraction called', moving: 'extraction on the way', working: 'freeing the person', carrying: 'litter coming out', done: 'person handed over' },
     msgHarnessOff: 'Harness off: the dog searches free, with nothing to snag.',
     msgHarnessFar: 'The dog cannot reach you. Get closer to take the harness off.',
     msgLetHimWork: 'Your dog is in scent. Stay quiet: let him work and read his behavior.',

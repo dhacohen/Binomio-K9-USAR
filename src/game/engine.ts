@@ -9,7 +9,10 @@ import { K9Brain } from './k9Brain';
 import { NavPoint } from './solids';
 import { K9QualityOptions, K9UnitModel } from './k9Model';
 import { ScentField, ScentSource } from './scent';
-import { createDustPlumeTexture, drawInsaragMarkingCanvas } from './textures';
+import { createDustPlumeTexture, drawVictimMark, drawWorksiteBox } from './textures';
+import { ExtractionCrew } from './crew';
+import { areaLines, AreaView, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
+import { AreaBoards } from './areaBoards';
 import {
   BreedId,
   CameraViewMode,
@@ -247,8 +250,19 @@ export class SARGameEngine {
   private radioMsg: { text: string; tone: 'neutral' | 'alert' | 'success' | 'warning'; timer: number } | null = null;
   private briefingOrbitAngle = 0;
   private contextualPrompt: ContextualPrompt | null = null;
+
+  // Incident command: sector split in work areas, one assigned at a time
+  private areas: WorkArea[] = [];
+  private areaIdx = 0;
+  private panel: CommandPanel | null = null;
+  private crew: ExtractionCrew | null = null;
+  private boards: AreaBoards | null = null;
+  private asked: Record<string, boolean> = {};
+  private coverTimer = 0;
+  private repliesNext: 'area' | 'stay' | 'final' = 'stay';
   private completionSent = false;
   private trainingSteps = {
+    report: false,
     windCheck: false,
     fanSearch: false,
     directCast: false,
@@ -467,7 +481,14 @@ export class SARGameEngine {
     }
 
     this.audio.unlock();
+    if (this.panel) {
+      if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyO') this.confirmPanel();
+      return;
+    }
     switch (e.code) {
+      case 'KeyO':
+        this.openRadio();
+        break;
       case 'Digit1':
         this.issueCommand('search');
         break;
@@ -535,6 +556,7 @@ export class SARGameEngine {
       this.world = null;
     }
     const scenario = SCENARIOS[this.scenarioId];
+    this.clearField();
     this.world = buildDisasterWorld(
       scenario,
       this.maxAnisotropy,
@@ -636,7 +658,9 @@ export class SARGameEngine {
     this.acousticPingBearingDeg = null;
     this.acousticPingDistM = null;
     this.acousticPingTimer = 0;
+    this.setupOps();
     this.trainingSteps = {
+      report: false,
       windCheck: false,
       fanSearch: false,
       directCast: false,
@@ -645,6 +669,283 @@ export class SARGameEngine {
       markInsarag: false,
       hydrate: false,
     };
+  }
+
+  /** Splits the sector into numbered work areas around each structure, in the order command wants them worked. */
+  private setupOps(): void {
+    this.panel = null;
+    this.areas = [];
+    this.areaIdx = 0;
+    this.asked = {};
+    if (!this.world) return;
+    const world = this.world, nodes = world.victimNodes, f = world.solids;
+    // Confirmed live people first, then possible ones (worksite triage A, B, C)
+    const orders = [...opsFor(SCENARIOS[this.scenarioId]).areas].sort((a, b) => a.category.localeCompare(b.category));
+    const radius = SCENARIOS[this.scenarioId].playRadius - 2;
+    orders.forEach((o, i) => {
+      const node = nodes.findIndex((n) => n.spec.id === o.spec);
+      const [x, , z] = nodes[node].spec.position;
+      const gap = Math.min(...nodes.filter((_, k) => k !== node).map((n) => Math.hypot(n.spec.position[0] - x, n.spec.position[2] - z)));
+      const r = Math.min(7.5, gap / 2);
+      const cells: WorkArea['cells'] = [];
+      for (let cx = -r; cx <= r; cx += 1.1) for (let cz = -r; cz <= r; cz += 1.1) {
+        if (Math.hypot(cx, cz) > r || Math.hypot(x + cx, z + cz) > radius) continue;
+        const k = f.nearest(x + cx, z + cz, world.groundHeightAt(x + cx, z + cz), 0.45);
+        if (k >= 0) { const p = f.point(k); cells.push({ x: p.x, z: p.z, y: p.y, done: false }); }
+      }
+      this.areas.push({
+        orders: o, code: `A-${i + 1}`, node, x, z, r, state: i === 0 ? 'assigned' : 'pending', result: 'none', reported: false, secondPass: false, extraction: 'none', cells, covered: 0,
+      });
+    });
+  }
+
+  private crewTeam(): string {
+    return SCENARIOS[this.scenarioId].teamCode;
+  }
+
+  /** People and boards that only exist once the mission is on the ground. */
+  private deployField(): void {
+    this.clearField();
+    if (!this.world) return;
+    const f = this.world.solids, scenario = SCENARIOS[this.scenarioId];
+    const zone = getDeploymentZones(scenario).find((z) => z.id === this.deploymentZoneId) ?? getDeploymentZones(scenario)[0];
+    const npcs = this.world.usarNpcs.map((n): [number, number] => [n.group.position.x, n.group.position.z]);
+    this.boards = new AreaBoards(this.areas, [zone.position[0], zone.position[2]], f, this.crewTeam(), this.maxAnisotropy);
+    this.scene.add(this.boards.root);
+    // Staging area: behind the handler's right shoulder, where three people and a litter fit
+    const s = Math.sin(zone.yaw), c = Math.cos(zone.yaw);
+    let home: THREE.Vector3 | null = null;
+    for (const [side, back] of [[4.2, 0.6], [-4.4, 0.6], [5.2, -1.5], [-5.4, -1.5], [3.2, 2.4], [-3.2, 2.4], [6.5, 1], [-6.5, 1]]) {
+      const x = zone.position[0] + c * side + s * back, z = zone.position[2] - s * side + c * back;
+      if (Math.hypot(x, z) > scenario.playRadius - 3) continue;
+      const y = f.floor(x, z, this.playerPos.y, 0.8);
+      const ok = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => f.personFits(x + a, z + b, f.floor(x + a, z + b, y, 0.5), 1.75) && npcs.every(([nx, nz]) => Math.hypot(nx - x - a, nz - z - b) > 0.8));
+      if (ok) { home = new THREE.Vector3(x, y, z); break; }
+    }
+    home ??= new THREE.Vector3(zone.position[0] + c * 2.6, this.playerPos.y, zone.position[2] - s * 2.6);
+    this.crew = new ExtractionCrew(f, home, zone.yaw + Math.PI, npcs, this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.62 : 1);
+    this.scene.add(this.crew.root);
+  }
+
+  private clearField(): void {
+    if (this.crew) { this.scene.remove(this.crew.root); this.crew.dispose(); this.crew = null; }
+    if (this.boards) { this.scene.remove(this.boards.root); this.boards.dispose(); this.boards = null; }
+  }
+
+  private get area(): WorkArea | null {
+    return this.areas[this.areaIdx] ?? null;
+  }
+
+  private areaOf(node: number): WorkArea | null {
+    return this.areas.find((a) => a.node === node) ?? null;
+  }
+
+  private labelOf(node: VictimWorldNode): string {
+    return (this.world && this.areaOf(this.world.victimNodes.indexOf(node))?.code) || node.spec.voidLabel;
+  }
+
+  /** What is painted but command does not know yet. */
+  private unreported(): WorkArea[] {
+    return this.areas.filter((a) => a.result !== 'none' && !a.reported);
+  }
+
+  private views(): AreaView[] {
+    return this.areas.map((a) => ({ code: a.code, name: a.orders.name[this.language], x: a.x, z: a.z, r: a.r, state: a.state, result: a.reported ? a.result : 'none', category: a.orders.category, extraction: a.extraction }));
+  }
+
+  private makePanel(kind: CommandPanel['kind'], title: string, lines: CommandLine[], confirm: string, questions: CommandPanel['questions'] = []): CommandPanel {
+    const sc = SCENARIOS[this.scenarioId];
+    const zone = getDeploymentZones(sc).find((z) => z.id === this.deploymentZoneId) ?? getDeploymentZones(sc)[0];
+    return {
+      kind, title, lines, confirm, questions, disclaimer: kind === 'orders' && !sc.isTraining ? opsText(this.language).exercise : null,
+      areas: this.views(), current: this.area?.code ?? null, base: [zone.position[0], zone.position[2]], windToDeg: Math.round(normalizeDeg(this.windFromDeg + 180)), radius: sc.playRadius,
+    };
+  }
+
+  private showPanel(p: CommandPanel): void {
+    this.panel = p;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    for (const k of Object.keys(this.keys)) this.keys[k] = false;
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
+    this.emitHud();
+  }
+
+  /** Orders from the incident commander: situation, assignment, risk, signals. Can be read again at any time. */
+  public openOrders(): void {
+    const a = this.area;
+    if (this.phase !== 'playing' || !a || this.send) return;
+    const o = opsFor(SCENARIOS[this.scenarioId]), L = this.language, t = opsText(L);
+    const base = this.makePanel('orders', '', [], '').base;
+    const from: [number, number] = [this.playerPos.x, this.playerPos.z];
+    const first = this.missionElapsed < 1;
+    const [wx, wz] = this.windVector();
+    // The painted panel stands on the open side of each structure
+    const mk = this.world!.victimNodes[a.node].spec.markingOffset;
+    const answers: Record<string, string> = { entered: o.entered[L], utilities: o.utilities[L], where: t.where(bearingWord(mk[0] - a.x, mk[2] - a.z, L)) };
+    this.showPanel(this.makePanel(
+      'orders', t.ordersTitle,
+      [
+        { tone: 'body', label: t.situation, text: o.situation[L] },
+        ...areaLines(a, L, first ? base : from, first, t.assignment),
+        { tone: 'body', label: t.wind, text: `${L === 'es' ? 'Del' : 'From the'} ${bearingWord(-wx, -wz, L)}, ${this.windSpeedMs.toFixed(0)} m/s.` },
+        { tone: 'body', label: t.signals, text: t.signalText },
+        { tone: 'body', label: t.report, text: t.reportText },
+      ],
+      first ? t.ready : UI_TEXT[L].resume,
+      [['entered', t.askEntered], ['utilities', t.askUtilities], ['where', t.askWhere]].map(([id, ask]) => ({ id, ask, answer: this.asked[id] ? answers[id] : null }))
+    ));
+  }
+
+  public askCommand(id: string): void {
+    if (this.panel?.kind !== 'orders') return;
+    this.asked[id] = true;
+    this.audio.playRadioConfirm(true);
+    this.openOrders();
+  }
+
+  /** Radio button: the report if there is something to report, otherwise the current orders. */
+  public openRadio(): void {
+    if (this.phase !== 'playing' || this.panel) return;
+    this.handlerRig.triggerRadio();
+    this.audio.playRadioConfirm(true);
+    const list = this.unreported();
+    if (!list.length) {
+      if (this.areas.every((a) => a.state === 'worked')) this.showFinal();
+      else this.openOrders();
+      return;
+    }
+    const t = opsText(this.language);
+    this.showPanel(this.makePanel('report', t.reportTitle(list.map((a) => a.code).join(', ')), list.map((a) => ({
+      tone: 'order' as const, label: t.you,
+      text: a.result === 'found' ? t.found(a.code, !a.orders.hidden) : t.clear(a.code, Math.round(a.covered * 100)),
+    })), t.send));
+  }
+
+  /** The single button of the command panel. */
+  public confirmPanel(): void {
+    const p = this.panel;
+    if (!p) return;
+    this.panel = null;
+    this.audio.unlock();
+    if (p.kind === 'report') { this.sendReport(); return; }
+    if (p.kind === 'final') { this.finishMission(); return; }
+    this.audio.playRadioConfirm(true);
+    if (p.kind === 'orders' && this.missionElapsed < 1) this.showRadio(`${this.area?.code} · ${this.area?.orders.name[this.language]}`, 'neutral', 4);
+    this.emitHud();
+  }
+
+  private sendReport(): void {
+    const t = opsText(this.language), L = this.language;
+    const lines: CommandLine[] = [], say = (text: string, tone: CommandLine['tone'] = 'body') => lines.push({ tone, label: t.command, text });
+    this.trainingSteps.report = true;
+    this.audio.playRadioConfirm(true);
+    const was = this.area;
+    for (const a of this.unreported()) {
+      const n = this.world!.victimNodes[a.node];
+      if (a.result === 'clear' && n.spec.isLive && !a.secondPass) {
+        // Command does not know better, but the relatives do: a blank area gets a second pass
+        a.secondPass = true;
+        a.result = 'none';
+        a.cells.forEach((c) => { c.done = false; });
+        a.covered = 0;
+        say(t.second(a.code), 'risk');
+        continue;
+      }
+      a.reported = true;
+      a.state = 'worked';
+      this.boards?.update(this.areas.indexOf(a), a, false);
+      if (a.result === 'found') {
+        say(`${t.replyFound(a.code)} ${t.worked(a.code)}`);
+        a.extraction = 'queued';
+        const acc = this.world!.solids, mk = n.spec.markingOffset;
+        const dx = mk[0] - a.x, dz = mk[2] - a.z, d = Math.hypot(dx, dz) || 1;
+        let ax = a.x + (dx / d) * 1.7, az = a.z + (dz / d) * 1.7;
+        for (let k = 1.4; k < 3; k += 0.2) {
+          const x = a.x + (dx / d) * k, z = a.z + (dz / d) * k;
+          if (acc.personFits(x, z, acc.floor(x, z, this.world!.groundHeightAt(x, z), 0.6), 1.75)) { ax = x; az = z; break; }
+        }
+        this.crew?.send({
+          area: this.areas.indexOf(a), x: a.x, z: a.z, ax, az,
+          onFreed: () => {
+            if (n.trapped) n.trapped.visible = false;
+            if (n.cover) n.cover.visible = false;
+            drawVictimMark(n.markingCanvas, a.code, n.spec.depthMeters, true);
+            n.markingTexture.needsUpdate = true;
+          },
+        });
+      } else {
+        say(t.replyClear(a.code));
+        this.boards?.update(this.areas.indexOf(a), a, true);
+      }
+    }
+    if (was && was.state === 'worked') {
+      const next = this.areas.findIndex((a) => a.state !== 'worked');
+      if (next < 0) this.repliesNext = 'final';
+      else {
+        this.areaIdx = next;
+        this.areas[next].state = 'assigned';
+        lines.push(...areaLines(this.areas[next], L, [this.playerPos.x, this.playerPos.z], false, t.next));
+        if (this.k9HeatStress > 62 || this.k9Stamina < 40) lines.push({ tone: 'care', label: t.care, text: t.careText });
+        this.repliesNext = 'area';
+        this.asked = {};
+      }
+    } else {
+      this.repliesNext = 'stay';
+      if (was && !lines.some((l) => l.tone === 'risk')) say(t.keep(was.code));
+    }
+    if (this.repliesNext === 'final') {
+      const open = this.areas.filter((a) => a.result === 'found' && a.extraction !== 'done').map((a) => a.code);
+      if (open.length) {
+        // The last litter is still coming out: the operation is closed once it is handed over
+        lines.push({ tone: 'order', label: t.command, text: t.finalPending(open.join(', ')) });
+        this.showPanel(this.makePanel('reply', t.command, lines, t.go));
+      } else this.showFinal(lines);
+    } else this.showPanel(this.makePanel('reply', t.command, lines, t.go));
+  }
+
+  private showFinal(lines: CommandLine[] = []): void {
+    const t = opsText(this.language);
+    this.showPanel(this.makePanel('final', t.finalTitle, [...lines, { tone: 'order', label: t.command, text: t.final }], t.close));
+  }
+
+  /** Ground the dog has checked: where it has been, and what the wind brought to its nose. */
+  private updateCoverage(dt: number): void {
+    this.coverTimer -= dt;
+    if (this.coverTimer > 0) return;
+    this.coverTimer = 0.2;
+    const st = this.k9State;
+    if (st !== 'searching' && st !== 'fan_searching' && st !== 'directed' && st !== 'scent_tracking') return;
+    const [wx, wz] = this.windVector(), w = Math.hypot(wx, wz) || 1;
+    for (const a of this.areas) {
+      if (a.state === 'worked' || Math.hypot(this.k9Pos.x - a.x, this.k9Pos.z - a.z) > a.r + 6) continue;
+      let n = 0;
+      for (const c of a.cells) {
+        if (!c.done) {
+          const dx = c.x - this.k9Pos.x, dz = c.z - this.k9Pos.z, d = Math.hypot(dx, dz);
+          const up = d > 0.01 ? -(dx * wx + dz * wz) / (d * w) : 1;
+          if (d < 2 || (d < 4.5 && up > 0.75)) c.done = true;
+        }
+        if (c.done) n++;
+      }
+      a.covered = a.cells.length ? n / a.cells.length : 1;
+    }
+  }
+
+  private updateCrew(dt: number): void {
+    if (!this.crew) return;
+    this.crew.update(dt, this.elapsedTotal, this.aftershockActive, this.playerPos);
+    const job = this.crew.job;
+    this.areas.forEach((a, i) => {
+      if (a.extraction === 'none' || a.extraction === 'done') return;
+      if (job?.area === i) a.extraction = this.crew!.stage === 'in' ? 'moving' : this.crew!.stage === 'work' ? 'working' : this.crew!.stage === 'handover' ? 'done' : 'carrying';
+      else if (!this.crew!.queued(i)) a.extraction = 'done';
+      if ((a.extraction as string) === 'done') {
+        this.boards?.update(i, a, true);
+        if (!this.panel) this.showRadio(UI_TEXT[this.language].msgExtracted.replace('{c}', a.code), 'success', 4);
+      }
+    });
+    if (!this.panel && this.areas.length && this.areas.every((a) => a.state === 'worked' && (a.result === 'clear' || a.extraction === 'done')) && !this.crew.busy) this.showFinal();
   }
 
   /** Air velocity (m/s) in world axes; the compass gives where the wind comes FROM. */
@@ -820,6 +1121,8 @@ export class SARGameEngine {
     this.audio.unlock();
     if (this.contextualPrompt?.action === 'mark') {
       this.tryMarkNearbyVoid();
+    } else if (this.contextualPrompt?.action === 'report') {
+      this.openRadio();
     } else {
       this.issueCommand('confirm');
     }
@@ -856,11 +1159,12 @@ export class SARGameEngine {
     this.rebuildK9();
     this.applyWeatherImmediate(this.weatherId);
     this.phase = 'playing';
-    this.showRadio(UI_TEXT[this.language].msgSearch, 'neutral', 4.0);
+    this.radioMsg = null;
+    this.deployField();
     // Start dog at heel ready for handler command
     this.k9Command = 'recall';
     this.k9State = 'heel';
-    this.emitHud();
+    this.openOrders();
   }
 
   public setPaused(paused: boolean): void {
@@ -877,12 +1181,13 @@ export class SARGameEngine {
       document.exitPointerLock?.();
     }
     this.phase = 'briefing';
+    this.clearField();
     this.resetPositions();
     this.emitHud();
   }
 
   public issueCommand(cmd: K9Command): void {
-    if (this.phase !== 'playing' || !this.world || !this.k9) return;
+    if (this.phase !== 'playing' || !this.world || !this.k9 || this.panel) return;
     this.audio.unlock();
     this.handlerRig.triggerRadio();
     const txt = UI_TEXT[this.language];
@@ -1020,49 +1325,59 @@ export class SARGameEngine {
   }
 
   public tryMarkNearbyVoid(): void {
-    if (this.phase !== 'playing' || !this.world) return;
+    if (this.phase !== 'playing' || !this.world || this.panel) return;
     const txt = UI_TEXT[this.language];
     const node = this.findNearestVictimNode(7.0, (v) => !v.marked && this.isLocated(v));
-    if (!node) {
-      this.showRadio(txt.msgNothingToMark, 'neutral', 3.0);
+    const clear = node ? null : this.clearableArea();
+    if (!node && !clear) {
+      const a = this.area;
+      const short = a && a.result === 'none' && Math.hypot(a.x - this.playerPos.x, a.z - this.playerPos.z) < a.r + 2;
+      this.showRadio(short ? txt.msgCoverMore.replace('{c}', a.code).replace('{p}', String(Math.round(a.covered * 100))) : txt.msgNothingToMark, 'neutral', 3.4);
       return;
     }
+    const target = node ?? this.world.victimNodes[clear!.node];
+    const area = this.areaOf(this.world.victimNodes.indexOf(target));
 
-    node.marked = true;
     this.trainingSteps.markInsarag = true;
-    const scenario = SCENARIOS[this.scenarioId];
-    drawInsaragMarkingCanvas(
-      node.markingCanvas,
-      scenario.teamCode,
-      node.spec.voidLabel,
-      node.spec.isLive ? 'confirmed' : 'cleared',
-      node.spec.isLive,
-      node.spec.depthMeters
-    );
-    node.markingTexture.needsUpdate = true;
-    node.markingMesh.visible = true;
-    node.beaconLight.visible = true;
-    node.beaconMat.color.setHex(node.spec.isLive ? 0x22c55e : 0xeab308);
-    node.beaconMat.emissive.setHex(node.spec.isLive ? 0x16a34a : 0xca8a04);
-    node.beaconMat.emissiveIntensity = 1.0;
-
-    if (node.spec.isLive && !node.confirmed) {
-      node.confirmed = true;
-      this.k9Bond = Math.min(100, this.k9Bond + 4);
-    } else if (!node.spec.isLive && !node.dismissed) {
-      node.dismissed = true;
+    if (node) {
+      node.marked = true;
+      drawVictimMark(node.markingCanvas, this.labelOf(node), node.spec.depthMeters, false);
+      node.beaconLight.visible = true;
+      node.beaconMat.color.setHex(0x22c55e);
+      node.beaconMat.emissive.setHex(0x16a34a);
+      node.beaconMat.emissiveIntensity = 1.0;
+      if (!node.confirmed) {
+        node.confirmed = true;
+        this.k9Bond = Math.min(100, this.k9Bond + 4);
+      }
+      if (area) { area.result = 'found'; area.reported = false; }
+    } else if (clear) {
+      drawWorksiteBox(target.markingCanvas, { code: clear.code, team: this.crewTeam(), levels: ['ASR 3'], date: AreaBoards.today(), closed: false, note: this.language === 'es' ? '0 PERSONAS' : '0 PERSONS' });
+      if (!target.spec.isLive) target.dismissed = true;
+      clear.result = 'clear';
     }
+    target.markingTexture.needsUpdate = true;
+    target.markingMesh.visible = true;
 
     this.handlerRig.triggerSpray();
     this.audio.playSprayPaint();
-    this.showRadio(txt.msgMarked, 'success', 3.4);
-    this.checkMissionCompletion();
+    this.showRadio(node ? txt.msgMarked : txt.msgMarkedClear, 'success', 4.2);
     this.emitHud();
   }
 
-  /** A void is only marked once the dog has indicated it or the handler has assessed it. */
+  /** An area can be written off only when the dog has really covered it and shows no interest there. */
+  private clearableArea(): WorkArea | null {
+    const a = this.area;
+    if (!a || a.result !== 'none' || a.covered < COVER_NEEDED || !this.world) return null;
+    if (this.k9State === 'alerting' || (this.k9ActiveVictim && this.world.victimNodes.indexOf(this.k9ActiveVictim) === a.node)) return null;
+    if (this.world.victimNodes[a.node].confirmed) return null;
+    const mk = this.world.victimNodes[a.node].spec.markingOffset;
+    return Math.hypot(mk[0] - this.playerPos.x, mk[2] - this.playerPos.z) < 5.5 ? a : null;
+  }
+
+  /** A void gets its victim mark once the dog has indicated a live person there. Seeing them is not needed. */
   private isLocated(v: VictimWorldNode): boolean {
-    return v.confirmed || v.dismissed || (v.beaconLight.visible && v.spec.isLive);
+    return v.spec.isLive && (v.confirmed || v.beaconLight.visible);
   }
 
   private handleConfirmAction(): void {
@@ -1098,7 +1413,6 @@ export class SARGameEngine {
           this.k9Command = 'recall';
           this.k9ActiveVictim = null;
         }
-        this.checkMissionCompletion();
       }
     } else {
       // False scent pocket
@@ -1173,28 +1487,27 @@ export class SARGameEngine {
     return best;
   }
 
-  private checkMissionCompletion(): void {
+  private finishMission(): void {
     if (!this.world || this.completionSent) return;
     const liveNodes = this.world.victimNodes.filter((v) => v.spec.isLive);
-    const allConfirmed = liveNodes.every((v) => v.confirmed);
-    const allMarked = liveNodes.every((v) => v.marked);
-    if (allConfirmed && allMarked) {
+    {
       this.completionSent = true;
       this.phase = 'debrief';
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock?.();
       }
-      this.showRadio(UI_TEXT[this.language].msgMissionComplete, 'success', 5.0);
+      this.dressK9();
+      const found = liveNodes.filter((v) => v.confirmed).length;
 
       const welfareScore = Math.round(
         THREE.MathUtils.clamp((this.k9Stamina * 0.4 + (100 - this.k9HeatStress) * 0.4 + this.k9Bond * 0.2), 20, 100)
       );
-      const timeBonus = Math.max(0, 100 - Math.max(0, this.missionElapsed - 210) * 0.35);
+      const timeBonus = Math.max(0, 100 - Math.max(0, this.missionElapsed - 480) * 0.18);
       const falsePenalty = this.falseAlerts * 12;
       const aftershockBonus =
         this.aftershocksTotal > 0 ? (this.aftershocksSafe / this.aftershocksTotal) * 15 : 15;
       const overall = Math.round(
-        THREE.MathUtils.clamp(welfareScore * 0.38 + timeBonus * 0.25 + aftershockBonus + 22 - falsePenalty, 30, 100)
+        THREE.MathUtils.clamp(welfareScore * 0.38 + timeBonus * 0.25 + aftershockBonus + 22 - falsePenalty - (liveNodes.length - found) * 18, 20, 100)
       );
       const grade: MissionDebrief['grade'] =
         overall >= 90 ? 'A+' : overall >= 78 ? 'A' : overall >= 62 ? 'B' : 'C';
@@ -1204,7 +1517,10 @@ export class SARGameEngine {
         breedId: this.breedId,
         teamLevel: this.teamLevel,
         weatherId: this.weatherId,
-        victimsConfirmed: liveNodes.length,
+        victimsConfirmed: found,
+        areasWorked: this.areas.filter((a) => a.state === 'worked').length,
+        areasTotal: this.areas.length,
+        extracted: this.areas.filter((a) => a.extraction === 'done').length,
         victimsTotal: liveNodes.length,
         markingsPainted: this.world.victimNodes.filter((v) => v.marked).length,
         falseAlerts: this.falseAlerts,
@@ -1513,8 +1829,8 @@ export class SARGameEngine {
   private updatePlayer(dt: number): void {
     const kbForward = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
     const kbStrafe = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
-    const forward = kbForward !== 0 ? kbForward : this.touchMoveY;
-    const strafe = kbStrafe !== 0 ? kbStrafe : this.touchMoveX;
+    const forward = this.panel ? 0 : kbForward !== 0 ? kbForward : this.touchMoveY;
+    const strafe = this.panel ? 0 : kbStrafe !== 0 ? kbStrafe : this.touchMoveX;
     const sprinting =
       (Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']) || this.touchSprinting) && !this.crouching;
 
@@ -1624,11 +1940,15 @@ export class SARGameEngine {
     let look: THREE.Vector3 | null = null;
     let posture = this.brain.posture;
     this.k9ReactTimer = Math.max(0, this.k9ReactTimer - dt);
-    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24]]);
+    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? [])]);
+    // Sent into its work area the dog ranges over that area, not around the handler's boots
+    const cur = this.area;
+    const onArea = cur && cur.state === 'assigned' && cur.result === 'none' && Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z) < cur.r + 5 ? cur : null;
+    const anchor = onArea ? [THREE.MathUtils.lerp(this.playerPos.x, onArea.x, 0.7), THREE.MathUtils.lerp(this.playerPos.z, onArea.z, 0.7)] : [this.playerPos.x, this.playerPos.z];
     const brainIn = {
-      dt, handlerX: this.playerPos.x, handlerZ: this.playerPos.z, handlerMoving: this.moveSpeed > 0.4, castYaw: this.castYaw,
+      dt, handlerX: anchor[0], handlerZ: anchor[1], handlerMoving: this.moveSpeed > 0.4, castYaw: this.castYaw,
       windX, windZ, maxRadius: scenario.playRadius,
-      range: this.k9Command === 'fan_search' ? 16 : 13,
+      range: onArea ? onArea.r + 1.5 : this.k9Command === 'fan_search' ? 16 : 13,
       gain: this.noseGain(), threshold: 0.17, scent: scent.strength,
       walk, trot, gallop, vigour: tired,
     };
@@ -1953,6 +2273,7 @@ export class SARGameEngine {
   }
 
   private updateAftershocks(dt: number): void {
+    if (this.panel && !this.aftershockActive) return; // Nothing shakes while command is on the radio
     if (SCENARIOS[this.scenarioId].isTraining) return; // Safe practice yard with zero aftershocks
     const txt = UI_TEXT[this.language];
     if (this.aftershockActive) {
@@ -1965,6 +2286,7 @@ export class SARGameEngine {
       }
       if (this.aftershockDuration <= 0) {
         this.aftershockActive = false;
+        this.audio.playHorn('resume');
         this.aftershockIntensity = 0;
         const [minI, maxI] = SCENARIOS[this.scenarioId].aftershockIntervalSec;
         this.aftershockTimer = minI + Math.random() * (maxI - minI);
@@ -1989,6 +2311,7 @@ export class SARGameEngine {
         this.aftershocksTotal += 1;
         this.aftershockWasSafe = true;
         this.audio.playAftershockRumble(4.5);
+        this.audio.playHorn('quiet');
         this.showRadio(txt.msgAftershock, 'alert', 4.6);
       }
     }
@@ -2006,7 +2329,7 @@ export class SARGameEngine {
       if (this.k9ActiveVictim.spec.isLive && !this.k9ActiveVictim.confirmed) {
         this.contextualPrompt = {
           key: 'X',
-          label: `${txt.confirmPrompt} (${this.k9ActiveVictim.spec.voidLabel})`,
+          label: `${txt.confirmPrompt} (${this.labelOf(this.k9ActiveVictim)})`,
           action: 'confirm',
           targetId: this.k9ActiveVictim.spec.id,
         };
@@ -2015,7 +2338,7 @@ export class SARGameEngine {
       if (!this.k9ActiveVictim.spec.isLive && !this.k9ActiveVictim.dismissed) {
         this.contextualPrompt = {
           key: 'X',
-          label: `${txt.dismissPrompt} (${this.k9ActiveVictim.spec.voidLabel})`,
+          label: `${txt.dismissPrompt} (${this.labelOf(this.k9ActiveVictim)})`,
           action: 'false_dismiss',
           targetId: this.k9ActiveVictim.spec.id,
         };
@@ -2027,10 +2350,21 @@ export class SARGameEngine {
     if (markable) {
       this.contextualPrompt = {
         key: 'M',
-        label: `${txt.markPrompt} (${markable.spec.voidLabel})`,
+        label: `${txt.markPrompt} (${this.labelOf(markable)})`,
         action: 'mark',
         targetId: markable.spec.id,
       };
+      return;
+    }
+    // Priority 3: whatever is painted goes to command before anything else
+    const pending = this.unreported();
+    if (pending.length) {
+      this.contextualPrompt = { key: 'O', label: `${txt.reportPrompt} (${pending.map((a) => a.code).join(', ')})`, action: 'report' };
+      return;
+    }
+    const clear = this.clearableArea();
+    if (clear) {
+      this.contextualPrompt = { key: 'M', label: `${txt.markClearPrompt} (${clear.code})`, action: 'mark' };
       return;
     }
     this.contextualPrompt = null;
@@ -2070,10 +2404,8 @@ export class SARGameEngine {
     const dogWorldDeg = normalizeDeg(THREE.MathUtils.radToDeg(Math.atan2(dogDx, -dogDz)));
     const dogRelBearingDeg = angleDiffDeg(headingDeg, dogWorldDeg);
 
-    let insaragPhase: InsaragPhase = 'ASR-2';
-    if (confirmedCount === liveNodes.length && markedCount >= liveNodes.length) insaragPhase = 'COMPLETE';
-    else if (confirmedCount > 0) insaragPhase = 'ASR-4';
-    else if (this.missionElapsed > 12) insaragPhase = 'ASR-3';
+    const insaragPhase: InsaragPhase = this.areas.length && this.areas.every((a) => a.state === 'worked') ? 'COMPLETE' : 'ASR-3';
+    const cur = this.area;
 
     let scentHintBearingDeg: number | null = null;
     if (this.k9ActiveVictim) {
@@ -2092,6 +2424,17 @@ export class SARGameEngine {
       weatherId: this.weatherId,
       dynamicWeather: this.dynamicWeather,
       insaragPhase,
+      panel: this.panel,
+      area: cur && {
+        code: cur.code, name: cur.orders.name[this.language], covered: Math.round(cur.covered * 100), result: cur.result,
+        distanceM: Math.round(Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z)),
+        relBearingDeg: angleDiffDeg(headingDeg, normalizeDeg(THREE.MathUtils.radToDeg(Math.atan2(cur.x - this.playerPos.x, -(cur.z - this.playerPos.z))))),
+        inside: Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z) < cur.r + 1.5,
+      },
+      areasWorked: this.areas.filter((a) => a.state === 'worked').length,
+      areasTotal: this.areas.length,
+      reportPending: this.unreported().length > 0,
+      extraction: this.areas.filter((a) => a.extraction !== 'none').map((a) => ({ code: a.code, state: a.extraction })),
       victimsTotal: liveNodes.length,
       victimsConfirmed: confirmedCount,
       markingsPainted: markedCount,
@@ -2114,7 +2457,7 @@ export class SARGameEngine {
       k9Bond: Math.round(this.k9Bond),
       k9ScentStrength: this.k9ScentStrength,
       k9ActiveCommand: this.k9Command,
-      k9AlertVoidLabel: this.k9State === 'alerting' && this.k9ActiveVictim ? this.k9ActiveVictim.spec.voidLabel : null,
+      k9AlertVoidLabel: this.k9State === 'alerting' && this.k9ActiveVictim ? this.labelOf(this.k9ActiveVictim) : null,
       windCheckActive: this.chalkActiveTimer > 0,
       scentHintBearingDeg,
       contextualPrompt: this.contextualPrompt,
@@ -2191,10 +2534,12 @@ export class SARGameEngine {
       this.updateBriefingCamera(dt);
       this.handlerRig.update(dt, 0, false, this.elapsedTotal, false);
     } else if (this.phase === 'playing') {
-      this.missionElapsed += dt;
+      if (!this.panel) this.missionElapsed += dt;
       this.updatePlayer(dt);
       this.updateK9(dt);
       this.updateSend(dt);
+      this.updateCoverage(dt);
+      this.updateCrew(dt);
       this.updateAftershocks(dt);
       this.updateContextualPrompt();
       this.handlerRig.update(dt, this.moveSpeed, this.crouching, this.elapsedTotal, true);
@@ -2317,6 +2662,7 @@ export class SARGameEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
 
+    this.clearField();
     this.world?.dispose();
     this.k9?.dispose();
     this.handlerRig.dispose();

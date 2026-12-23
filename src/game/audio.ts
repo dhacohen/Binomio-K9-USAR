@@ -229,6 +229,33 @@ export class SARAudioEngine {
     src.start(now, Math.random() * 0.5, 0.6);
   }
 
+  /** Air horn: one long blast stops the work, one long and one short resumes it, three short clear the site. */
+  public playHorn(signal: 'quiet' | 'resume' | 'evacuate'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const blasts = signal === 'quiet' ? [3] : signal === 'resume' ? [3, 1] : [1, 1, 1];
+    let at = this.ctx.currentTime + 0.05;
+    for (const len of blasts) {
+      const g = this.ctx.createGain();
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1700;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.11, at + 0.05);
+      g.gain.setValueAtTime(0.11, at + len - 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      lp.connect(g).connect(this.masterGain);
+      for (const f of [392, 494, 397]) {
+        const o = this.ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f;
+        o.connect(lp);
+        o.start(at);
+        o.stop(at + len + 0.02);
+      }
+      at += len + 0.35;
+    }
+  }
+
   /** Two side-release buckles, one after the other. */
   public playBuckle(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;

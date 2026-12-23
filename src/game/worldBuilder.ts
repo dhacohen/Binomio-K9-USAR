@@ -1,3 +1,4 @@
+import { OPS } from './ops';
 import * as THREE from 'three';
 import {
   getDeploymentZones,
@@ -43,6 +44,9 @@ export interface VictimWorldNode {
   markingMesh: THREE.Mesh;
   beaconLight: THREE.Mesh;
   beaconMat: THREE.MeshStandardMaterial;
+  /** The person in the void, and the slabs over them when they cannot be seen. */
+  trapped: THREE.Object3D | null;
+  cover: THREE.Object3D | null;
   confirmed: boolean;
   marked: boolean;
   dismissed: boolean;
@@ -1528,6 +1532,7 @@ export function buildDisasterWorld(
     beacon.visible = false; // Only revealed when K9 alerts or player confirms!
     group.add(beacon);
 
+    let trapped: THREE.Object3D | null = null, cover: THREE.Object3D | null = null;
     // Subtle survivor clutter prop at false scent pocket (backpack/crate)
     if (!v.isLive) {
       const propGeo = new THREE.BoxGeometry(0.65, 0.42, 0.55);
@@ -1539,6 +1544,7 @@ export function buildDisasterWorld(
       group.add(prop);
       disposables.push(propGeo, propMat);
     } else {
+      const hidden = Boolean(OPS[scenario.id].areas.find((a) => a.spec === v.id)?.hidden);
       // Build an inaccessible low-clearance fractured void chamber with a realistic trapped survivor
       // Handler is blocked by roof slab height/collider while K9 can enter and broadcast K9-CAM!
       const voidGroup = new THREE.Group();
@@ -1578,6 +1584,27 @@ export function buildDisasterWorld(
       survivor.position.set(-0.08, 0.02, -0.72);
       survivor.rotation.y = 0.16;
       voidGroup.add(survivor);
+      trapped = survivor;
+      survivor.visible = !hidden;
+      if (hidden) {
+        // Buried behind fallen slabs: nothing to see, only scent gets out
+        const pile = new THREE.Group();
+        const chunks: Array<[number, number, number, number, number, number, number, number]> = [
+          [-0.45, 0.34, -0.42, 1.2, 0.2, 0.95, 0.55, 0.2], [0.5, 0.3, -0.35, 1.0, 0.22, 0.9, -0.5, -0.25], [0.02, 0.18, 0.02, 0.8, 0.26, 0.6, 0.2, 0.5], [0.05, 0.62, -0.75, 1.5, 0.18, 0.8, 0.1, -0.1],
+        ];
+        for (const [cx, cy, cz, sw, sh, sd, rz, ry] of chunks) {
+          const g = createFracturedSlabGeo(sw, sh, sd, 901 + v.position[0] * 5 + cx * 40, 0.2);
+          const m = new THREE.Mesh(g, cy > 0.3 ? rubbleMat : darkSlabMat);
+          m.position.set(cx, cy, cz);
+          m.rotation.set(0.12, ry, rz);
+          m.castShadow = true;
+          m.receiveShadow = true;
+          pile.add(m);
+          disposables.push(g);
+        }
+        voidGroup.add(pile);
+        cover = pile;
+      }
       group.add(voidGroup);
 
       // Low-clearance collider prevents human handler from stepping inside the void,
@@ -1605,6 +1632,8 @@ export function buildDisasterWorld(
       confirmed: false,
       marked: false,
       dismissed: false,
+      trapped,
+      cover,
     });
   }
 
@@ -1652,7 +1681,7 @@ export function buildDisasterWorld(
 
   const keep = new Set<THREE.Object3D>([backdrop.mesh, terrainMesh]);
   for (const npc of usarNpcs) keep.add(npc.group);
-  for (const v of victimNodes) { keep.add(v.markingMesh); keep.add(v.beaconLight); }
+  for (const v of victimNodes) { keep.add(v.markingMesh); keep.add(v.beaconLight); if (v.trapped) keep.add(v.trapped); if (v.cover) keep.add(v.cover); }
   batchStatic(group, keep, disposables);
 
   return {

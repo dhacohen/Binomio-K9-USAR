@@ -588,94 +588,106 @@ export function createSarVestTexture(teamLabel: string, accent: string, anisotro
 /**
  * Draws an authentic INSARAG structural search marking onto a canvas.
  */
-export function drawInsaragMarkingCanvas(
-  canvas: HTMLCanvasElement,
-  teamCode: string,
-  voidLabel: string,
-  state: 'unmarked' | 'confirmed' | 'cleared',
-  isLive: boolean,
-  depthMeters: number
-): void {
-  const ctx = canvas.getContext('2d')!;
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
+interface SprayKit {
+  line: (x0: number, y0: number, x1: number, y1: number, width: number) => void;
+  drip: (x: number, y: number, len: number) => void;
+  text: (t: string, x: number, y: number, size: number, align?: CanvasTextAlign) => void;
+}
 
-  // Transparent sheet: the paint lands on whatever broken wall is behind it
-  const rand = seededRand(voidLabel.charCodeAt(0) * 19 + voidLabel.charCodeAt(voidLabel.length - 1) * 5 + 7);
-  if (state === 'unmarked') return;
-
-  // Spray paint: soft overspray, a dense core, uneven edges and a few runs
+/** Spray paint: soft overspray, a dense core, uneven edges and a few runs. */
+function sprayKit(ctx: CanvasRenderingContext2D, seed: string): SprayKit {
+  const rand = seededRand(seed.charCodeAt(0) * 19 + seed.charCodeAt(seed.length - 1) * 5 + 7);
   const paint = '255,92,10';
-  const spray = (x0: number, y0: number, x1: number, y1: number, width: number) => {
-    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3);
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const x = x0 + (x1 - x0) * t + (rand() - 0.5) * 2, y = y0 + (y1 - y0) * t + (rand() - 0.5) * 2;
-      const r = width * (0.92 + rand() * 0.2);
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, `rgba(${paint},0.62)`);
-      g.addColorStop(0.55, `rgba(${paint},0.4)`);
-      g.addColorStop(1, `rgba(${paint},0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-      if (rand() < 0.35) {
-        const a = rand() * Math.PI * 2, d = width * (0.9 + rand() * 0.9);
-        ctx.fillStyle = `rgba(${paint},0.45)`;
-        ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.6, 1.6);
+  return {
+    line: (x0, y0, x1, y1, width) => {
+      const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const x = x0 + (x1 - x0) * t + (rand() - 0.5) * 2, y = y0 + (y1 - y0) * t + (rand() - 0.5) * 2;
+        const r = width * (0.92 + rand() * 0.2);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(${paint},0.62)`);
+        g.addColorStop(0.55, `rgba(${paint},0.4)`);
+        g.addColorStop(1, `rgba(${paint},0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        if (rand() < 0.35) {
+          const a = rand() * Math.PI * 2, d = width * (0.9 + rand() * 0.9);
+          ctx.fillStyle = `rgba(${paint},0.45)`;
+          ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.6, 1.6);
+        }
       }
-    }
+    },
+    drip: (x, y, len) => {
+      ctx.strokeStyle = `rgba(${paint},0.8)`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rand() - 0.5) * 3, y + len);
+      ctx.stroke();
+    },
+    text: (t, x, y, size, align = 'center') => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.03);
+      ctx.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = `rgba(${paint},0.3)`;
+      ctx.lineWidth = size * 0.16;
+      ctx.strokeText(t, 0, 0);
+      ctx.fillStyle = `rgba(${paint},0.95)`;
+      ctx.fillText(t, 0, 0);
+      ctx.restore();
+    },
   };
-  const drip = (x: number, y: number, len: number) => {
-    ctx.strokeStyle = `rgba(${paint},0.8)`;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (rand() - 0.5) * 3, y + len);
-    ctx.stroke();
-  };
-  const letter = (t: string, x: number, y: number, size: number) => {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-0.03);
-    ctx.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = `rgba(${paint},0.3)`;
-    ctx.lineWidth = size * 0.16;
-    ctx.strokeText(t, 0, 0);
-    ctx.fillStyle = `rgba(${paint},0.95)`;
-    ctx.fillText(t, 0, 0);
-    ctx.restore();
-  };
+}
 
-  if (isLive) {
-    // INSARAG victim marking: large V, live count below, depth and an arrow to the void
-    spray(150, 60, 256, 300, 17);
-    spray(362, 60, 256, 300, 17);
-    drip(256, 306, 30);
-    drip(158, 82, 26);
-    letter('L-1', 256, 372, 104);
-    letter(`${depthMeters.toFixed(1)} m`, 214, 456, 54);
-    spray(318, 456, 402, 456, 8);
-    spray(402, 456, 378, 436, 7);
-    spray(402, 456, 378, 476, 7);
-  } else {
-    // Searched and clear: circled C with the team that cleared it
-    let px = 256 + 138, py = 206;
-    for (let i = 1; i <= 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const x = 256 + Math.cos(a) * 138, y = 206 + Math.sin(a) * 134;
-      spray(px, py, x, y, 14);
-      px = x;
-      py = y;
-    }
-    drip(256, 344, 28);
-    letter('C', 256, 212, 190);
-    letter(teamCode, 256, 430, 62);
-  }
+/** INSARAG victim marking: large V, live count below, depth and an arrow to the void. Struck out once removed. */
+export function drawVictimMark(canvas: HTMLCanvasElement, code: string, depthMeters: number, extracted: boolean): void {
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const k = sprayKit(ctx, code);
+  k.line(150, 60, 256, 300, 17);
+  k.line(362, 60, 256, 300, 17);
+  k.drip(256, 306, 30);
+  k.drip(158, 82, 26);
+  k.text('L-1', 256, 372, 104);
+  k.text(`${depthMeters.toFixed(1)} m`, 214, 456, 54);
+  k.line(318, 456, 402, 456, 8);
+  k.line(402, 456, 378, 436, 7);
+  k.line(402, 456, 378, 476, 7);
+  if (extracted) k.line(158, 392, 356, 350, 11);
+}
+
+export interface WorksiteBox {
+  code: string;
+  team: string;
+  /** Search levels completed, oldest first, as in ASR 2. */
+  levels: string[];
+  date: string;
+  /** One horizontal line through the box: no work left here. */
+  closed: boolean;
+  note?: string;
+}
+
+/** INSARAG worksite box: worksite, team, search level completed and date. */
+export function drawWorksiteBox(canvas: HTMLCanvasElement, b: WorksiteBox): void {
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const k = sprayKit(ctx, b.code);
+  k.line(66, 62, 446, 56, 9);
+  k.line(446, 56, 450, 420, 9);
+  k.line(450, 420, 62, 426, 9);
+  k.line(62, 426, 66, 62, 9);
+  k.text(b.code, 256, 146, 138);
+  k.text(b.team, 256, 250, 54);
+  k.text(`${b.levels.join('  ')}  ${b.date}`, 256, 316, 50);
+  if (b.note) k.text(b.note, 256, 380, 48);
+  if (b.closed) k.line(40, 206, 474, 200, 10);
+  k.drip(96, 430, 26);
 }
 
 /**

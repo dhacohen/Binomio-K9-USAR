@@ -290,12 +290,14 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             onClick={onContextAction}
             className="flex h-12 items-center gap-2 rounded-lg border-2 border-[#fb923c] bg-[#e85d04]/92 px-4 text-xs font-bold text-white active:scale-95 transition-transform"
           >
-            {hud.contextualPrompt.action === 'mark' ? (
+            {hud.contextualPrompt.action === 'report' ? (
+              <Radio className="h-4 w-4" />
+            ) : hud.contextualPrompt.action === 'mark' ? (
               <SprayCan className="h-4 w-4" />
             ) : (
               <Eye className="h-4 w-4" />
             )}
-            <span className="max-w-[140px] truncate">{hud.contextualPrompt.label}</span>
+            <span className="max-w-[190px] whitespace-normal text-left leading-tight">{hud.contextualPrompt.label}</span>
           </button>
         )}
 

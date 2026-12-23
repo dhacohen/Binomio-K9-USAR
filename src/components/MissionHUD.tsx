@@ -46,6 +46,7 @@ interface MissionHUDProps {
   onRotateLook: (dx: number, dy: number) => void;
   onToggleCrouch: () => void;
   onContextAction: () => void;
+  onRadio: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -80,6 +81,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
   onRotateLook,
   onToggleCrouch,
   onContextAction,
+  onRadio,
 }) => {
   const txt = UI_TEXT[language];
   const isK9Cam = hud.cameraMode === 'k9_cam';
@@ -102,6 +104,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
     { key: 'k9Cam', label: txt.trainStepCam },
     { key: 'barkOrConfirm', label: txt.trainStepBark },
     { key: 'markInsarag', label: txt.trainStepMark },
+    { key: 'report', label: txt.trainStepReport },
     { key: 'hydrate', label: txt.trainStepHydrate },
   ];
   const trainingDoneCount = trainingItems.reduce(
@@ -189,16 +192,14 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
           )}
           <div className="flex items-center gap-3 text-[11px] text-stone-300 whitespace-nowrap">
             <span>
-              {txt.victims}:{' '}
+              {txt.areasLabel}:{' '}
               <strong className="font-mono text-white tabular-nums">
-                {hud.victimsConfirmed}/{hud.victimsTotal}
+                {hud.areasWorked}/{hud.areasTotal}
               </strong>
             </span>
             <span>
-              {txt.markings}:{' '}
-              <strong className="font-mono text-white tabular-nums">
-                {hud.markingsPainted}/{hud.victimsTotal}
-              </strong>
+              {txt.locatedLabel}:{' '}
+              <strong className="font-mono text-white tabular-nums">{hud.victimsConfirmed}</strong>
             </span>
             {hud.falseAlerts > 0 && (
               <span className="text-amber-300">
@@ -206,6 +207,32 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
               </span>
             )}
           </div>
+          {/* The area command has assigned, and the way back to its orders */}
+          {hud.area && (
+            <button
+              type="button"
+              onClick={onRadio}
+              className={`mt-0.5 flex min-h-9 cursor-pointer items-center gap-2 rounded border px-2 py-1 text-left text-[11px] text-white ${
+                hud.reportPending ? 'border-[#fb923c] bg-[#e85d04]/85' : 'border-[#e85d04]/60 bg-[#e85d04]/20'
+              }`}
+            >
+              <Navigation className="h-4 w-4 shrink-0" style={{ transform: `rotate(${hud.area.relBearingDeg - 45}deg)` }} />
+              <span className="min-w-0">
+                <span className="block max-w-[190px] truncate font-semibold">{hud.area.code} · {hud.area.name}</span>
+                <span className="block font-mono text-[10px] text-stone-200 tabular-nums">
+                  {hud.area.inside ? `${hud.area.covered}% ${txt.coveredLabel}` : `${hud.area.distanceM} m`}
+                </span>
+              </span>
+              <span className="ml-auto flex items-center gap-1 rounded bg-black/30 px-1.5 py-0.5 font-semibold">
+                <Radio className="h-3.5 w-3.5" />
+                {hud.reportPending ? txt.utilReport : txt.utilOrders}
+                <span className="hidden font-mono text-[10px] opacity-80 sm:inline">O</span>
+              </span>
+            </button>
+          )}
+          {hud.extraction.filter((x) => x.state !== 'done').map((x) => (
+            <div key={x.code} className="text-[11px] text-emerald-300">{x.code}: {txt.extraction[x.state]}</div>
+          ))}
         </div>
 
         {/* Top-Center Compass & Live Wind Vector */}
@@ -288,7 +315,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
 
       {/* Interactive ACECC / IRO Training Checklist */}
       {hud.isTraining && (
-        <div className="pointer-events-auto fixed top-16 right-3.5 md:right-4 w-[240px] rounded border border-white/14 bg-[#0c1015]/88 overflow-hidden">
+        <div className="pointer-events-auto fixed top-[158px] sm:top-16 right-3.5 md:right-4 w-[240px] rounded border border-white/14 bg-[#0c1015]/88 overflow-hidden">
           <button
             type="button"
             onClick={() => setChecklistOpen((v) => !v)}

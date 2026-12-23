@@ -18,7 +18,7 @@ export interface UsarNpcHandle {
  * separate garments modelled as continuous volumes with folds, so seams and overlaps read like clothing.
  */
 
-type Pose = 'tablet' | 'radio' | 'hip' | 'carry' | 'relaxed';
+export type Pose = 'tablet' | 'radio' | 'hip' | 'carry' | 'relaxed' | 'crew';
 
 const POSE_BY_ROLE: Record<UsarMemberRole['role'], Pose> = {
   ic: 'radio', rescue: 'hip', medical: 'relaxed', engineer: 'tablet', acoustic: 'carry', logistics: 'tablet',
@@ -44,6 +44,7 @@ const POSES: Record<Pose, PoseSpec> = {
   hip: { left: 'hip', right: 'hip' },
   carry: { left: 'down', right: 'carry' },
   relaxed: { left: 'down', right: 'hip' },
+  crew: { left: 'down', right: 'down' },
 };
 
 const mirror = (p: P3, s: number): P3 => [p[0] * s, p[1], p[2]];
@@ -93,7 +94,7 @@ const bodyCache = new Map<string, Meshes>();
 
 const NAVY = 0x2f3d50, BOOT = 0x2b231c, GLOVE = 0x4a463c, HARD = 0x1b1d20;
 
-function buildBody(pose: Pose, step: number): Meshes {
+export function buildBody(pose: Pose, step: number): Meshes {
   const key = `${pose}-${step}`;
   const hit = bodyCache.get(key);
   if (hit) return hit;
@@ -105,7 +106,7 @@ function buildBody(pose: Pose, step: number): Meshes {
   const kneePads: Field[] = [];
   const boots: Field[] = [];
   for (const s of [-1, 1]) {
-    const bent = s > 0 ? 1 : 0;
+    const bent = s > 0 && pose !== 'crew' ? 1 : 0;
     const hip: P3 = [s * 0.088, 0.93, -0.005], knee: P3 = [s * (0.108 + bent * 0.02), 0.5, 0.022 + bent * 0.05], ank: P3 = [s * (0.118 + bent * 0.03), 0.13, -0.026 + bent * 0.012];
     legs.push(limb(0.05, [hip, [s * 0.103, 0.72, 0.012 + bent * 0.02], knee, [(knee[0] + ank[0]) / 2, 0.33, -0.018 + bent * 0.02], ank], [0.1, 0.092, 0.075, 0.076, 0.064]));
     legs.push(box([s * 0.186, 0.69, 0.006], [0.02, 0.085, 0.072], 0.012));
@@ -186,7 +187,7 @@ interface HeadMeshes { skin: THREE.BufferGeometry; helmet: THREE.BufferGeometry;
 let headCache: HeadMeshes | null = null;
 
 /** Head in its own space: origin at the base of the skull, looking along +z. */
-function buildHead(step: number): HeadMeshes {
+export function buildHead(step: number): HeadMeshes {
   if (headCache) return headCache;
   const face = blend(
     0.03,
@@ -277,7 +278,7 @@ function smaxField(a: Field, b: Field, k: number): Field {
 }
 
 /** Front and back of the vest: reflective bands, zip, stitched pockets, patch and team lettering. */
-function vestArt(color: number, back: string): THREE.CanvasTexture {
+export function vestArt(color: number, back: string): THREE.CanvasTexture {
   const W = 1024, H = 512;
   const c = document.createElement('canvas');
   c.width = W;
@@ -348,7 +349,7 @@ function vestArt(color: number, back: string): THREE.CanvasTexture {
 const BACK_LABEL: Record<string, string> = {
   ic: 'COMANDO', rescue: 'RESCATE', medical: 'MEDICO', engineer: 'ESTRUCTURAS', acoustic: 'BUSQUEDA', logistics: 'LOGISTICA',
 };
-const SKINS = [0xd2a07e, 0xb98260, 0xe0b496, 0x96684a];
+export const SKINS = [0xd2a07e, 0xb98260, 0xe0b496, 0x96684a];
 
 export function buildUsarTeamNpc(
   spec: UsarMemberRole,

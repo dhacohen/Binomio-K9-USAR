@@ -61,8 +61,12 @@ export const DebriefOverlay: React.FC<DebriefOverlayProps> = ({
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-stone-400">{txt.markings}</span>
-            <span className="font-mono text-white tabular-nums">{debrief.markingsPainted}</span>
+            <span className="text-stone-400">{txt.areasLabel}</span>
+            <span className="font-mono text-white tabular-nums">{debrief.areasWorked}/{debrief.areasTotal}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-stone-400">{txt.extractedLabel}</span>
+            <span className="font-mono text-white tabular-nums">{debrief.extracted}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-stone-400">{txt.falseAlerts}</span>

@@ -1,3 +1,5 @@
+import type { CommandPanel, ExtractionState } from './ops';
+
 export type Language = 'es' | 'en';
 
 export type ScenarioId =
@@ -166,7 +168,7 @@ export interface WeatherSpec {
 export interface ContextualPrompt {
   key: string;
   label: string;
-  action: 'mark' | 'confirm' | 'false_dismiss' | 'none';
+  action: 'mark' | 'confirm' | 'false_dismiss' | 'report' | 'none';
   targetId?: string;
 }
 
@@ -180,6 +182,13 @@ export interface HudSnapshot {
   weatherId: WeatherId;
   dynamicWeather: boolean;
   insaragPhase: InsaragPhase;
+  /** Orders, reports and replies from incident command; the game waits for the handler while one is up. */
+  panel: CommandPanel | null;
+  area: { code: string; name: string; covered: number; result: 'none' | 'found' | 'clear'; distanceM: number; relBearingDeg: number; inside: boolean } | null;
+  areasWorked: number;
+  areasTotal: number;
+  reportPending: boolean;
+  extraction: Array<{ code: string; state: ExtractionState }>;
   victimsTotal: number;
   victimsConfirmed: number;
   markingsPainted: number;
@@ -222,6 +231,7 @@ export interface HudSnapshot {
     k9Cam: boolean;
     barkOrConfirm: boolean;
     markInsarag: boolean;
+    report: boolean;
     hydrate: boolean;
   };
   // Incident Command (ICS/SCI) & USAR Team Support
@@ -242,6 +252,9 @@ export interface MissionDebrief {
   weatherId: WeatherId;
   victimsConfirmed: number;
   victimsTotal: number;
+  areasWorked: number;
+  areasTotal: number;
+  extracted: number;
   markingsPainted: number;
   falseAlerts: number;
   aftershocksSurvivedSafely: number;

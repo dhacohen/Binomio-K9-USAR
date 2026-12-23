@@ -6,6 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BriefingOverlay } from './components/BriefingOverlay';
 import { DebriefOverlay } from './components/DebriefOverlay';
+import { CommandPanel } from './components/CommandPanel';
 import { MissionHUD } from './components/MissionHUD';
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
 import { SARGameEngine } from './game/engine';
@@ -223,6 +224,16 @@ export default function App() {
           onRotateLook={(dx, dy) => engineRef.current?.rotateLookBy(dx, dy)}
           onToggleCrouch={() => engineRef.current?.toggleCrouch()}
           onContextAction={() => engineRef.current?.triggerContextAction()}
+          onRadio={() => engineRef.current?.openRadio()}
+        />
+      )}
+
+      {phase === 'playing' && hud?.panel && (
+        <CommandPanel
+          language={language}
+          panel={hud.panel}
+          onAsk={(id) => engineRef.current?.askCommand(id)}
+          onConfirm={() => engineRef.current?.confirmPanel()}
         />
       )}
 

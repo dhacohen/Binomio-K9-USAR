@@ -201,7 +201,7 @@ export function buildHead(step: number): HeadMeshes {
   const cheeks = blend(0.01, ellipsoid([-0.038, 0.072, 0.056], [0.02, 0.016, 0.018]), ellipsoid([0.038, 0.072, 0.056], [0.02, 0.016, 0.018]));
   const lips = blend(0.003, capsule([-0.018, 0.0395, 0.079], [0.018, 0.0395, 0.079], 0.0052, 0.0052), capsule([-0.015, 0.0315, 0.0785], [0.015, 0.0315, 0.0785], 0.0056, 0.0056));
   const ears = blend(0, ...[-1, 1].map((s) => (x: number, y: number, z: number) => smax(ellipsoid([s * 0.081, 0.083, -0.008], [0.012, 0.032, 0.02], 0.2)(x, y, z), -ellipsoid([s * 0.092, 0.086, -0.004], [0.011, 0.02, 0.012], 0.2)(x, y, z), 0.004)));
-  const neck = capsule([0, -0.07, -0.02], [0, 0.04, -0.018], 0.056, 0.054);
+  const neck = capsule([0, -0.034, -0.012], [0, 0.04, -0.016], 0.055, 0.054);
   const skinF: Field = (x, y, z) => {
     let d = smin(face(x, y, z), brow(x, y, z), 0.018);
     d = smin(d, cheeks(x, y, z), 0.022);
@@ -226,6 +226,10 @@ export function buildHead(step: number): HeadMeshes {
       o.multiplyScalar(1 - br * 0.72);
     }
     if (y < 0.0) o.multiplyScalar(0.82);
+    // Short hair at the temples and nape, below the helmet
+    const line = 0.05 + Math.max(0, z + 0.015) * 1.9;
+    const hair = THREE.MathUtils.smoothstep(y, line - 0.012, line + 0.006) * (1 - THREE.MathUtils.smoothstep(z, 0.022, 0.034)) * (Math.abs(x) > 0.078 && z > -0.03 ? 0 : 1);
+    if (hair > 0) { const n = 0.5 + 0.5 * Math.sin(x * 900 + z * 700) * Math.sin(y * 800); o.lerp(new THREE.Color(0.07 + n * 0.05, 0.05 + n * 0.04, 0.045 + n * 0.03), hair * 0.92); }
   });
   const eyes: THREE.BufferGeometry[] = [];
   for (const s of [-1, 1]) {

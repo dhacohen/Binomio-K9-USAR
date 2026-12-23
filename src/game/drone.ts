@@ -29,10 +29,9 @@ export class SurveyDrone {
   public readonly photo: HTMLCanvasElement;
   public readonly seen: boolean[] = new Array(MAP_TILES * MAP_TILES).fill(false);
   public photoVersion = 0;
-  /** The pilot by the launch spot and, only for the drone's own camera, the handler seen from outside. */
+  /** The pilot by the launch spot. */
   public readonly crew = new THREE.Group();
   public readonly pilot: CrewFigure;
-  private readonly handler: CrewFigure;
   private readonly controller = new THREE.Group();
   private wait = 0;
   private gain: number | null = null;
@@ -55,7 +54,6 @@ export class SurveyDrone {
     this.cam.up.set(0, 0, -1);
     this.build();
     this.pilot = new CrewFigure('PILOTO', 0x1d4e89, 0xf2f2ee, 0xb98a68, false, detail, this.disposables);
-    this.handler = new CrewFigure('K9', 0xe85d04, 0xe8b400, 0xc79a78, false, detail, this.disposables);
     this.pilot.group.position.copy(pilotAt);
     // Controller with its screen, held in front at chest height
     const caseGeo = new RoundedBoxGeometry(0.27, 0.035, 0.12, 3, 0.012), glassGeo = new THREE.PlaneGeometry(0.15, 0.085), stickGeo = new THREE.CylinderGeometry(0.005, 0.007, 0.022, 10);
@@ -78,8 +76,7 @@ export class SurveyDrone {
     pad.receiveShadow = true;
     this.crew.add(pad);
     this.disposables.push(padGeo, padMat);
-    this.handler.group.visible = false;
-    this.crew.add(this.pilot.group, this.handler.group);
+    this.crew.add(this.pilot.group);
     this.disposables.push(this.target);
     this.park();
   }
@@ -138,16 +135,7 @@ export class SurveyDrone {
     if (Math.abs(d) > 0.5 || this.flying) p.rotation.y += d * Math.min(1, dt * 2);
     this.controller.visible = this.flying;
     this.pilot.animate(dt, 0, this.flying ? 'pilot' : 'stand', time);
-    this.handler.animate(dt, 0, 'stand', time);
   }
-
-  public showHandler(at: THREE.Vector3, yaw: number): void {
-    this.handler.group.visible = true;
-    this.handler.group.position.copy(at);
-    this.handler.group.rotation.y = yaw + Math.PI;
-  }
-
-  public hideHandler(): void { this.handler.group.visible = false; }
 
   private park(): void {
     this.pos.copy(this.home);

@@ -9,7 +9,9 @@ import { buildBody, buildHead, SKINS, vestArt } from './usarTeam';
 type Disposable = { dispose: () => void };
 const { lerp, clamp, smoothstep, damp } = THREE.MathUtils;
 
-const HIP_Y = 0.93, KNEE_Y = 0.5, ANKLE_Y = 0.13;
+export const HIP_Y = 0.93, KNEE_Y = 0.5, ANKLE_Y = 0.13;
+/** Wrist and first finger joint of the right hand at rest, and the way the fingers point. */
+export const WRIST: P3 = [0.262, 0.9, 0.05], HAND_DIR: P3 = [-0.145, -0.966, 0.2126];
 const THIGH = HIP_Y - KNEE_Y, SHIN = KNEE_Y - ANKLE_Y;
 
 interface Pose {
@@ -26,7 +28,8 @@ const STAND: Pose = { drop: 0, lean: 0, thigh: [0.02, 0.02], knee: [0.04, 0.04],
 /** One team member with working hips, knees, shoulders and elbows. */
 export class CrewFigure {
   public readonly group = new THREE.Group();
-  private readonly bones: Record<string, THREE.Bone> = {};
+  protected readonly bones: Record<string, THREE.Bone> = {};
+  protected skin!: THREE.MeshStandardMaterial;
   private readonly now: Pose = { ...STAND, thigh: [0, 0], knee: [0, 0], arm: [0, 0], elbow: [0, 0] };
   private phase = Math.random() * 6;
   private seed = Math.random() * 9;
@@ -43,14 +46,17 @@ export class CrewFigure {
     };
     const root = B('pelvis', null, 0, HIP_Y, 0);
     B('spine', 'pelvis', 0, 1.0, -0.01);
-    B('head', 'spine', 0, 1.545, 0.006);
+    B('chest', 'spine', 0, 1.22, -0.01);
+    B('head', 'chest', 0, 1.545, 0.006);
     for (const s of [-1, 1]) {
       const k = s < 0 ? 'L' : 'R';
       B(`thigh${k}`, 'pelvis', s * 0.09, HIP_Y - 0.02, 0);
       B(`shin${k}`, `thigh${k}`, s * 0.108, KNEE_Y, 0.02);
       B(`foot${k}`, `shin${k}`, s * 0.118, ANKLE_Y, -0.024);
-      B(`arm${k}`, 'spine', s * 0.186, 1.42, -0.012);
+      B(`arm${k}`, 'chest', s * 0.186, 1.42, -0.012);
       B(`fore${k}`, `arm${k}`, s * 0.255, 1.145, -0.035);
+      B(`hand${k}`, `fore${k}`, s * WRIST[0], WRIST[1], WRIST[2]);
+      B(`fing${k}`, `hand${k}`, s * (WRIST[0] + HAND_DIR[0] * 0.088), WRIST[1] + HAND_DIR[1] * 0.088, WRIST[2] + HAND_DIR[2] * 0.088);
     }
     const names = Object.keys(this.bones);
     this.group.add(root);
@@ -90,14 +96,18 @@ export class CrewFigure {
         const arm = glove ? 1 : trousers ? 0 : y < 1.0 ? (da < 0.085 && ax > 0.19 ? 1 : 0) : smoothstep(ax - 0.15 - Math.max(0, 1.36 - y) * 0.04, 0, 0.055) * (da < 0.11 ? 1 : 0);
         if (arm > 0) {
           const f = smoothstep(1.2 - y, 0, 0.11);
-          list.push([`arm${k}`, arm * (1 - f)], [`fore${k}`, arm * f]);
+          // Wrist and knuckles
+          const t = (ax - WRIST[0]) * HAND_DIR[0] + (y - WRIST[1]) * HAND_DIR[1] + (z - WRIST[2]) * HAND_DIR[2];
+          const h = glove ? smoothstep(t, -0.012, 0.022) : 0, g2 = glove ? smoothstep(t, 0.083, 0.098) : 0;
+          list.push([`arm${k}`, arm * (1 - f)], [`fore${k}`, arm * f * (1 - h)], [`hand${k}`, arm * f * h * (1 - g2)], [`fing${k}`, arm * f * h * g2]);
         }
         const rest = 1 - arm;
         if (rest > 0) {
           if (y > 0.86) {
             const up = smoothstep(y, 0.96, 1.12);
             const leg = smoothstep(0.96 - y, 0, 0.1) * 0.5;
-            list.push(['spine', rest * up], ['pelvis', rest * (1 - up) * (1 - leg)], [`thigh${k}`, rest * (1 - up) * leg]);
+            const ch = smoothstep(y, 1.12, 1.3);
+            list.push(['spine', rest * up * (1 - ch)], ['chest', rest * up * ch], ['pelvis', rest * (1 - up) * (1 - leg)], [`thigh${k}`, rest * (1 - up) * leg]);
           } else {
             const hip = smoothstep(0.86 - y, -0.02, 0.1), kn = smoothstep(KNEE_Y + 0.055 - y, 0, 0.11), an = smoothstep(ANKLE_Y + 0.06 - y, 0, 0.06);
             const inner = smoothstep(ax, 0, 0.05);
@@ -132,6 +142,7 @@ export class CrewFigure {
     const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15 });
     const helmet = new THREE.MeshPhysicalMaterial({ color: helmetColor, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 });
     helmet.color.multiplyScalar(0.82);
+    this.skin = skinMat;
     disposables.push(skinMat, eyeMat, helmet);
     for (const [g, m] of [[head.skin, skinMat], [head.eyes, eyeMat], [head.helmet, helmet], [head.hard, hard], [head.strap, hard]] as Array<[THREE.BufferGeometry, THREE.Material]>) {
       const o = new THREE.Mesh(g, m);
@@ -146,7 +157,8 @@ export class CrewFigure {
       });
       const o = new THREE.Mesh(g, hard);
       o.castShadow = true;
-      this.bones.spine.add(o);
+      o.position.y = -0.22;
+      this.bones.chest.add(o);
       disposables.push(g);
     }
   }

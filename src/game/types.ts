@@ -28,7 +28,7 @@ export type GamePhase = 'briefing' | 'playing' | 'paused' | 'debrief';
 
 export type K9Command = 'search' | 'fan_search' | 'direct' | 'recall' | 'stay' | 'bark' | 'confirm' | 'hydrate';
 
-export type CameraViewMode = 'handler' | 'k9_cam' | 'drone';
+export type CameraViewMode = 'handler' | 'side' | 'k9_cam' | 'drone';
 
 export type K9BehaviorState =
   | 'heel'

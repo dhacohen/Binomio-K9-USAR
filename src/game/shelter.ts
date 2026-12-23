@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { wornMaterial } from './props';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -6,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 type Disposable = { dispose: () => void };
 
-class Bits {
+export class Bits {
   private readonly parts: THREE.BufferGeometry[] = [];
   public put(g: THREE.BufferGeometry, hex: number): this {
     const q = g.index ? g.toNonIndexed() : g, c = new THREE.Color(hex), n = q.attributes.position.count, a = new Float32Array(n * 3);
@@ -58,7 +59,7 @@ export function buildCommandShelter(tarp: THREE.Material, disposables: Disposabl
   const root = new THREE.Group();
   const keep = <T extends Disposable>(x: T): T => { disposables.push(x); return x; };
   const add = (g: THREE.BufferGeometry, m: THREE.Material): THREE.Mesh => { const o = new THREE.Mesh(keep(g), m); o.castShadow = o.receiveShadow = true; root.add(o); return o; };
-  const metal = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3 }));
+  const metal = keep(wornMaterial(0.55, 0.28));
   const n = detail < 0.8 ? 0.55 : 1;
 
   // Roof: two slopes hanging between three frames, with a short valance
@@ -121,6 +122,11 @@ export function buildLightTower(disposables: Disposable[], detail = 1): { root: 
   const b = new Bits();
   // Generator under a rounded hood, on a small trailer with outriggers
   b.box(1.35, 0.62, 0.74, 0, 0.74, 0, 0xcf5a1a, 0.09).box(1.2, 0.1, 0.62, 0, 0.4, 0, 0x26292b, 0.02);
+  // Hood seams, side door with hinges and latch, lifting eye, fuel cap, warning plates
+  b.box(1.357, 0.008, 0.747, 0, 0.93, 0, 0x7a3410, 0.002).box(0.008, 0.52, 0.748, 0.07, 0.72, 0, 0x7a3410, 0.002).box(0.42, 0.4, 0.008, -0.36, 0.72, 0.371, 0xc4541a, 0.004);
+  for (const y of [0.58, 0.86]) b.box(0.03, 0.05, 0.012, -0.585, y, 0.375, 0x3a3d3f, 0.004);
+  b.box(0.05, 0.03, 0.02, -0.17, 0.73, 0.38, 0x2b2d2f, 0.005).box(0.16, 0.09, 0.004, 0.5, 0.58, 0.372, 0xe3b91c, 0.002).box(0.1, 0.012, 0.006, 0.5, 0.58, 0.374, 0x1d1f20, 0.002).box(0.2, 0.06, 0.004, -0.36, 0.955, 0.36, 0xe2e0d6, 0.002);
+  b.tube([-0.09, 1.05, 0], [-0.09, 1.12, 0], 0.012, 0x4a4d4f, 6).tube([-0.09, 1.12, 0], [0.09, 1.12, 0], 0.012, 0x4a4d4f, 6).tube([0.09, 1.12, 0], [0.09, 1.05, 0], 0.012, 0x4a4d4f, 6).tube([-0.3, 1.04, 0.2], [-0.3, 1.075, 0.2], 0.035, 0x1d1f20, 12);
   for (let i = 0; i < 6; i++) b.box(0.3, 0.022, 0.012, -0.36, 0.6 + i * 0.05, 0.372, 0x1d1f20, 0.004);
   b.box(0.26, 0.2, 0.012, 0.3, 0.78, 0.372, 0x222527, 0.01).box(0.07, 0.05, 0.02, 0.25, 0.81, 0.38, 0x2f8f4e, 0.008).box(0.07, 0.05, 0.02, 0.36, 0.81, 0.38, 0xb0281e, 0.008);
   b.tube([0.5, 1.02, -0.2], [0.5, 1.24, -0.2], 0.03, 0x4a4d4f).tube([0.72, 0.42, 0], [1.35, 0.42, 0], 0.03, 0x26292b).tube([1.3, 0.42, 0], [1.3, 0, 0], 0.022, 0x7b8083);
@@ -138,7 +144,7 @@ export function buildLightTower(disposables: Disposable[], detail = 1): { root: 
     const g = new RoundedBoxGeometry(0.34, 0.24, 0.12, 2, 0.02); g.rotateX(0.42); g.translate(x, y, 0.08); b.put(g, 0x25282a);
     const l = new THREE.PlaneGeometry(0.29, 0.19); l.translate(0, 0, 0.062); l.rotateX(0.42); l.translate(x, y, 0.08); glow.push(l);
   }
-  const m = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.28 }));
+  const m = keep(wornMaterial(0.48, 0.2));
   const lit = keep(new THREE.MeshStandardMaterial({ color: 0xfffbe8, emissive: 0xffecb0, emissiveIntensity: 2 }));
   const body = new THREE.Mesh(keep(b.merge()), m), lamps = new THREE.Mesh(keep(mergeGeometries(glow)!), lit);
   body.castShadow = body.receiveShadow = true;

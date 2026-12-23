@@ -128,6 +128,8 @@ def build(src):
 
     def vest(P):
         d = torso(P); x, y, z = P[..., 0], P[..., 1], P[..., 2]; ax = np.abs(x); front = z > .0
+        # En el costado derecho la manga quedo pegada al torso en la simulacion: se usa el izquierdo reflejado
+        k = np.clip((ax - .1) / .04, 0, 1) * (x < 0) * np.clip((y - 1.08) / .06, 0, 1) * np.clip((1.42 - y) / .06, 0, 1); d = d * (1 - k) + torso(np.stack([ax, y, z], -1)) * k
         out_ = .012 + .0016 * np.sin(y * 46 + x * 11) * np.sin(x * 19 + 1)
         t = d - out_
         for cx, cy, hx, hy, h, side in ((-.088, 1.1, .062, .066, .03, 1), (.088, 1.1, .062, .066, .03, 1), (.09, 1.32, .046, .058, .02, 1), (-.092, 1.3, .036, .062, .026, 1), (0, 1.13, .1, .075, .022, -1)):
@@ -142,11 +144,12 @@ def build(src):
             t = np.minimum(t, np.where(ax < .19, smax(np.abs(y - by) - .025, d - .0155, .003), 1))
         t = np.where(front, smax(t, .0022 - np.abs(x), .002), t)              # cierre
         zip_ = smax(ax - .0045, d - .0125, .002); t = np.where(front, np.minimum(t, zip_), t)
-        t = smax(t, -(d - .001), .003)                                        # hueco por dentro
+        t = smax(t, np.minimum(-(d - .001), np.where((y > 1.13) & (y < 1.36), .162 - ax, 1)), .003)  # hueco por dentro; el costado queda macizo donde la manga descansa
         t = smax(t, .985 - y, .004)
         t = smax(t, .098 - np.sqrt(x ** 2 + ((y - 1.555) * (.62 + .25 * (z < 0))) ** 2), .006)
-        t = smax(t, .1 - np.sqrt(((ax - .232) * 1.12) ** 2 + ((y - 1.4) * .66) ** 2), .006)
-        return smax(t, ax - .196 - .05 * np.clip((y - 1.37) / .06, 0, 1) - .012 * np.clip((1.1 - y) / .1, 0, 1), .004)
+        bk = np.clip(.5 - z / .06, 0, 1); t = smax(t, (.1 + .012 * bk) - np.sqrt(((ax - .232) * (1.12 - .12 * bk)) ** 2 + ((y - 1.4 + .02 * bk) * (.66 - .14 * bk)) ** 2), .006)
+        t = smax(t, np.where((z < 0) & (y > 1.12), (((ax / .18) ** 3 + (np.abs(z) / .155) ** 3) ** (1 / 3) - 1) * .16 - .07 * np.clip((y - 1.33) / .1, 0, 1), -1), .004)  # esquina de la espalda, sin seguir a la manga
+        return smax(t, ax - .177 - .069 * np.clip((y - 1.33) / .1, 0, 1) - .031 * np.clip((1.1 - y) / .1, 0, 1), .004)
     v, f = largest(*mesh(vest, (-.25, .96, -.24), (.25, 1.56, .26), .0036))
     w = near(v, W[tor], cKDTree(suit[tor])); a_ = [ix['arm' + q] for q in 'LR']; w[:, ix['chest']] += .6 * w[:, a_].sum(1); w[:, a_] *= .4
     put('chaleco', v, f, w)

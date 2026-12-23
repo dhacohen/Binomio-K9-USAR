@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyPacked, createNaturalSurface } from './surfaces';
 import { WorkArea } from './ops';
 import { SolidField } from './solids';
 import { drawWorksiteBox } from './textures';
@@ -17,12 +18,14 @@ export class AreaBoards {
   }
 
   constructor(areas: WorkArea[], base: [number, number], field: SolidField, private readonly team: string, anisotropy: number) {
+    const grain = createNaturalSurface('madera', anisotropy);
+    const dressed = (hex: number): THREE.MeshStandardMaterial => applyPacked(new THREE.MeshStandardMaterial({ color: new THREE.Color(hex).multiplyScalar(2), roughness: 1 }), grain, 0.9);
     const boardGeo = new THREE.BoxGeometry(0.72, 0.72, 0.018);
     const sheetGeo = new THREE.PlaneGeometry(0.7, 0.7);
     const postGeo = new THREE.BoxGeometry(0.055, 1.62, 0.04);
-    const wood = new THREE.MeshStandardMaterial({ color: 0x9a7b52, roughness: 0.92 });
-    const ply = new THREE.MeshStandardMaterial({ color: 0xc9ac7c, roughness: 0.85 });
-    this.disposables.push(boardGeo, sheetGeo, postGeo, wood, ply);
+    const wood = dressed(0xb29468);
+    const ply = new THREE.MeshStandardMaterial({ color: 0xcfb78f, roughness: 0.88 });
+    this.disposables.push(grain.map, grain.reliefMap, boardGeo, sheetGeo, postGeo, wood, ply);
     for (const a of areas) {
       // On the side people come from, where there is room to stand
       const to = Math.atan2(base[0] - a.x, base[1] - a.z);

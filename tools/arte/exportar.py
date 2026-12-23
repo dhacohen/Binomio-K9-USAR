@@ -57,7 +57,7 @@ for lod, ratio in ((0, 1), (1, .36)):
     for k in ORDER:
         p, n, uv, f, w = L[k], L[k + '_n'], L[k + '_uv'], L[k + '_f'], L[k + '_w']
         if k == 'chaleco':  # el chaleco cuelga del torso: el brazo apenas lo mueve
-            w = w.copy(); ar = [mh.BONES.index(b + q) for b in ('arm', 'fore', 'hand', 'fing') for q in 'LR']; w[:, mh.BONES.index('chest')] += .92 * w[:, ar].sum(1); w[:, ar] *= .08
+            w = w.copy(); ar = [mh.BONES.index(b + q) for b in ('arm', 'fore', 'hand', 'fing') for q in 'LR']; w[:, mh.BONES.index('chest')] += .92 * w[:, ar].sum(1); w[:, ar] *= .08; low = p[:, 1] < 1.36; w[np.ix_(low, [mh.BONES.index('chest')])] += w[np.ix_(low, ar)].sum(1, keepdims=True); w[np.ix_(low, ar)] = 0
         if ratio < 1: p, n, uv, f, near = decimate(p, n, uv, f, ratio); w = w[near]
         sets = [(p, n, f, w)]
         if k in ('bota', 'guante', 'rodillera', 'mano'): sets.append((p * [-1, 1, 1], n * [-1, 1, 1], f[:, ::-1], w[:, flip]))

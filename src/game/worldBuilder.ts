@@ -1,3 +1,4 @@
+import { buildBarricade, buildCase, buildCone, buildJersey, buildOxygen, buildRoofSheet, buildRope, buildSandbags, wornMaterial } from './props';
 import { OPS } from './ops';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -209,6 +210,18 @@ export function buildDisasterWorld(
     roughness: 0.55,
     metalness: 0.1,
   });
+  const wornMat = wornMaterial(0.6, 0.02, dustColor);
+  const zincMat = wornMaterial(0.5, 0.45, dustColor);
+  zincMat.side = THREE.DoubleSide;
+  const prop = (g: THREE.BufferGeometry, m: THREE.Material, x: number, z: number, ry = 0, y = 0, to: THREE.Object3D = group): THREE.Mesh => {
+    const o = new THREE.Mesh(g, m);
+    o.position.set(x, groundHeightAt(x, z) + y, z);
+    o.rotation.y = ry;
+    o.castShadow = o.receiveShadow = true;
+    to.add(o);
+    disposables.push(g);
+    return o;
+  };
   const coneOrangeMat = new THREE.MeshStandardMaterial({
     color: 0xe85d04,
     roughness: 0.42,
@@ -230,6 +243,8 @@ export function buildDisasterWorld(
     darkSlabMat,
     woodMat,
     rustMat,
+    wornMat,
+    zincMat,
     tarpMat,
     hazardMat,
     coneOrangeMat,
@@ -540,21 +555,11 @@ export function buildDisasterWorld(
     const jg = new THREE.Group();
     jg.position.set(jx, groundHeightAt(jx, jz), jz);
     jg.rotation.y = rotY;
-    const baseG = new THREE.BoxGeometry(2.4, 0.34, 0.64);
-    const topG = new THREE.BoxGeometry(2.38, 0.54, 0.32);
-    const stripeG = new THREE.BoxGeometry(2.2, 0.12, 0.35);
-    const baseM = new THREE.Mesh(baseG, rubbleMat);
-    baseM.position.y = 0.17;
-    baseM.castShadow = true;
-    baseM.receiveShadow = true;
-    const topM = new THREE.Mesh(topG, darkSlabMat);
-    topM.position.y = 0.58;
-    topM.castShadow = true;
-    const strM = new THREE.Mesh(stripeG, hazardMat);
-    strM.position.set(0, 0.72, 0);
-    jg.add(baseM, topM, strM);
+    const body = new THREE.Mesh(dressBlock(buildJersey(), null, () => false, jx * 1.7), rubbleMat);
+    body.castShadow = body.receiveShadow = true;
+    jg.add(body);
     group.add(jg);
-    disposables.push(baseG, topG, stripeG);
+    disposables.push(body.geometry);
   };
 
   // Fallen bent urban streetlamp
@@ -618,16 +623,13 @@ export function buildDisasterWorld(
     icsBoard.position.set(1.35, 1.55, -1.56);
 
     // Pelican equipment cases stacked beside table
-    const caseGeo = new THREE.BoxGeometry(0.76, 0.36, 0.52);
-    const caseMatDark = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.58, metalness: 0.2 });
-    const case1 = new THREE.Mesh(caseGeo, coneOrangeMat);
-    case1.position.set(-2.0, 0.18, 0.65);
+    const case1 = new THREE.Mesh(buildCase(0xc9561b), wornMat), case2 = new THREE.Mesh(buildCase(0x2a3036, 0.7, 0.3, 0.46), wornMat);
+    const sit = (x: number, z: number): number => groundHeightAt(tx + x * Math.cos(rotY) + z * Math.sin(rotY), tz - x * Math.sin(rotY) + z * Math.cos(rotY)) - groundHeightAt(tx, tz) - 0.015;
+    case1.position.set(-2.0, sit(-2, 0.65), 0.65);
     case1.rotation.y = 0.22;
-    case1.castShadow = true;
-    const case2 = new THREE.Mesh(caseGeo, caseMatDark);
-    case2.position.set(-1.95, 0.54, 0.62);
+    case2.position.set(-1.95, case1.position.y + 0.365, 0.62);
     case2.rotation.y = -0.15;
-    case2.castShadow = true;
+    case1.castShadow = case2.castShadow = case1.receiveShadow = case2.receiveShadow = true;
 
     tg.add(shelter, lapBase, lapScreen, whip, icsBoard, case1, case2);
     group.add(tg);
@@ -641,8 +643,8 @@ export function buildDisasterWorld(
       icsTex,
       icsGeo,
       icsMat,
-      caseGeo,
-      caseMatDark
+      case1.geometry,
+      case2.geometry
     );
 
     // Portable floodlight generator tower beside command post (extra mast on heavy teams!)
@@ -664,51 +666,10 @@ export function buildDisasterWorld(
     // BoO rescue props: Jersey barrier, sandbags, oxygen tank rack, coiled rope & Stokes rescue stretcher
     const addBoOProps = () => {
       addJerseyBarrier(tx + 3.6, tz + 2.4, rotY - 0.15);
-      // Coiled orange rescue rope beside command tent
-      const ropeGeo = new THREE.TorusGeometry(0.28, 0.055, 7, 16);
-      const ropeM1 = new THREE.Mesh(ropeGeo, coneOrangeMat);
-      ropeM1.rotation.x = Math.PI / 2;
-      ropeM1.position.set(tx - 1.9, groundHeightAt(tx - 1.9, tz + 1.45) + 0.055, tz + 1.45);
-      const ropeM2 = new THREE.Mesh(ropeGeo, coneOrangeMat);
-      ropeM2.rotation.x = Math.PI / 2;
-      ropeM2.position.set(tx - 1.9, groundHeightAt(tx - 1.9, tz + 1.45) + 0.145, tz + 1.45);
-      ropeM2.scale.setScalar(0.82);
-
-      // Medical oxygen cylinder pair
-      const cylGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.92, 12);
-      const oxyMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.35, metalness: 0.65 });
-      const valveGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.12, 8);
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.85 });
-      for (let i = 0; i < 2; i++) {
-        const cx = tx + 2.15 + i * 0.27;
-        const cz = tz - 0.55;
-        const cy = groundHeightAt(cx, cz);
-        const cyl = new THREE.Mesh(cylGeo, oxyMat);
-        cyl.position.set(cx, cy + 0.46, cz);
-        cyl.castShadow = true;
-        const val = new THREE.Mesh(valveGeo, brassMat);
-        val.position.set(cx, cy + 0.98, cz);
-        group.add(cyl, val);
-      }
-
-      // Low sandbag stack near tent corner
-      const bagGeo = new THREE.CapsuleGeometry(0.13, 0.36, 4, 8);
-      bagGeo.rotateZ(Math.PI / 2);
-      const bagMat = new THREE.MeshStandardMaterial({ color: 0x8b7e66, roughness: 0.94 });
-      for (let row = 0; row < 2; row++) {
-        for (let b = 0; b < 3; b++) {
-          const bag = new THREE.Mesh(bagGeo, bagMat);
-          const bx = tx + 2.5 + b * 0.48 - row * 0.22;
-          const bz = tz + 2.25;
-          bag.position.set(bx, groundHeightAt(bx, bz) + 0.11 + row * 0.18, bz);
-          bag.rotation.y = rotY + (rand() - 0.5) * 0.14;
-          bag.castShadow = true;
-          group.add(bag);
-        }
-      }
-
-      group.add(ropeM1, ropeM2);
-      disposables.push(ropeGeo, cylGeo, oxyMat, valveGeo, brassMat, bagGeo, bagMat);
+      prop(buildRope(), wornMat, tx - 1.9, tz + 1.45, 0.4);
+      prop(buildRope(0x2f5f8f), wornMat, tx - 2.5, tz + 1.62, 2.1);
+      prop(buildOxygen(), wornMat, tx + 2.15, tz - 0.55, rotY);
+      prop(buildSandbags(4, 3, 5), wornMat, tx + 2.9, tz + 2.25, rotY + 0.08);
     };
     addBoOProps();
 
@@ -778,20 +739,11 @@ export function buildDisasterWorld(
     const bg = new THREE.Group();
     bg.position.set(bx, groundHeightAt(bx, bz), bz);
     bg.rotation.y = rotY;
-    const boardGeo = new THREE.BoxGeometry(2.2, 0.28, 0.08);
-    const legGeo = new THREE.BoxGeometry(0.08, 1.05, 0.08);
-    const boardTop = new THREE.Mesh(boardGeo, hazardMat);
-    boardTop.position.set(0, 0.92, 0);
-    boardTop.castShadow = true;
-    const boardMid = new THREE.Mesh(boardGeo, hazardMat);
-    boardMid.position.set(0, 0.52, 0);
-    const legL = new THREE.Mesh(legGeo, rustMat);
-    legL.position.set(-0.92, 0.52, 0);
-    const legR = new THREE.Mesh(legGeo, rustMat);
-    legR.position.set(0.92, 0.52, 0);
-    bg.add(boardTop, boardMid, legL, legR);
+    const b = new THREE.Mesh(buildBarricade(), wornMat);
+    b.castShadow = b.receiveShadow = true;
+    bg.add(b);
     group.add(bg);
-    disposables.push(boardGeo, legGeo);
+    disposables.push(b.geometry);
   };
 
   // Subtle floating dust/mist billboards for atmospheric depth
@@ -1148,11 +1100,6 @@ export function buildDisasterWorld(
   }
 
   // 4. Orange SAR safety cones & perimeter posts marking the Base of Operations
-  const coneGeo = new THREE.ConeGeometry(0.22, 0.62, 10);
-  const bandGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.12, 10);
-  const baseGeo = new THREE.BoxGeometry(0.46, 0.05, 0.46);
-  disposables.push(coneGeo, bandGeo, baseGeo);
-
   const coneCoords: Array<[number, number]> = [
     [-4.2, 18.2],
     [4.2, 18.2],
@@ -1161,19 +1108,7 @@ export function buildDisasterWorld(
     [-16.0, 2.0],
     [16.0, 2.0],
   ];
-  coneCoords.forEach(([cx, cz]) => {
-    const cg = new THREE.Group();
-    cg.position.set(cx, groundHeightAt(cx, cz), cz);
-    const base = new THREE.Mesh(baseGeo, rustMat);
-    base.position.y = 0.025;
-    const cone = new THREE.Mesh(coneGeo, coneOrangeMat);
-    cone.position.y = 0.33;
-    cone.castShadow = true;
-    const band = new THREE.Mesh(bandGeo, reflectMat);
-    band.position.y = 0.38;
-    cg.add(base, cone, band);
-    group.add(cg);
-  });
+  coneCoords.forEach(([cx, cz], i) => prop(buildCone(i + 2), wornMat, cx, cz, i * 1.3));
 
   // Barrier tape strung between stakes on both sides of the entry, sagging and twisting a little
   const tapeTex = createBarrierTapeTexture();
@@ -1396,25 +1331,13 @@ export function buildDisasterWorld(
 
   // 7. Grounded extra realism details: corrugated roofing sheets, sandbags, & dry scrub tufts
   // Corrugated zinc roofing, buckled where it fell
-  const sheetGeo = new THREE.BoxGeometry(2.4, 0.012, 1.3, 72, 1, 4);
-  const shp = sheetGeo.attributes.position;
-  for (let i = 0; i < shp.count; i++) {
-    const x = shp.getX(i), z = shp.getZ(i);
-    shp.setY(i, shp.getY(i) + Math.sin(x * 62) * 0.014 + 0.07 * Math.sin(z * 2.3 + x * 0.9) + 0.05 * Math.max(0, x - 0.6) * Math.cos(z * 3));
-  }
-  sheetGeo.computeVertexNormals();
-  const sheetMat = new THREE.MeshStandardMaterial({ color: 0x626b73, roughness: 0.55, metalness: 0.68 });
-  for (let i = 0; i < 6; i++) {
-    const sm = new THREE.Mesh(sheetGeo, sheetMat);
+  for (let i = 0; i < 9; i++) {
     const sx = (rand() - 0.5) * 28;
     const sz = (rand() - 0.5) * 22;
-    sm.position.set(sx, groundHeightAt(sx, sz) + 0.06, sz);
-    sm.rotation.set((rand() - 0.5) * 0.12, rand() * Math.PI, (rand() - 0.5) * 0.1);
-    sm.castShadow = true;
-    sm.receiveShadow = true;
-    group.add(sm);
+    const sm = prop(buildRoofSheet(i + 1, quality.density < 0.8 ? 44 : 88), zincMat, sx, sz, rand() * Math.PI, 0.03);
+    sm.rotation.x = (rand() - 0.5) * 0.08;
+    sm.rotation.z = (rand() - 0.5) * 0.08;
   }
-  disposables.push(sheetGeo, sheetMat);
 
   if (!snowy) {
     const spots = (): [number, number] | null => {

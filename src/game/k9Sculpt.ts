@@ -675,6 +675,8 @@ function buildEar(side: -1 | 1, breed: BreedSpec, m: BreedMorph, spec: CanineSke
           .addScaledVector(across, cup > 0.01 ? (Math.sin(a) / (cup * 1.9)) * width : s * width)
           .addScaledVector(face, ((1 - Math.cos(a)) / (cup * 1.9 || 1)) * width + off * (1 - s * s) * (1 - t * t));
         const n = face.clone().multiplyScalar(Math.cos(a)).addScaledVector(across, -Math.sin(a)).multiplyScalar(isInner ? 1 : -1);
+        // Rounded, furred border: light wraps the edge of a hanging ear instead of leaving a black seam
+        if (style === 'floppy') { if (!isInner) n.multiplyScalar(1 - Math.abs(s) * 0.9); n.addScaledVector(across, s * Math.abs(s) * 1.3).normalize(); }
         pos.push(p.x * side, p.y, p.z);
         nor.push(n.x * side, n.y, n.z);
         inner.push(isInner !== (style === 'floppy') ? 1 - Math.pow(Math.abs(s), 3) * 0.8 : 0); // a drop ear shows its furred back
@@ -782,7 +784,7 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
       if (hang > 0) {
         // The leather lies on the cheek and neck coat instead of sinking into it
         for (let r = 0; r < 3; r++) {
-          const x = e.pos[i * 3], y = e.pos[i * 3 + 1], z = e.pos[i * 3 + 2], q = 0.003, want = ((i < half ? 0.0085 : 0.004) + morph.coat.neck * 0.22) * hang, d = blendPrims(body, x, y, z);
+          const x = e.pos[i * 3], y = e.pos[i * 3 + 1], z = e.pos[i * 3 + 2], q = 0.003, rim = ((i % 11) / 5 - 1) ** 2, want = (0.004 + (i < half ? 0.0045 * (1 - rim) * (1 - e.vt[i] ** 4) : 0) + morph.coat.neck * 0.22) * hang, d = blendPrims(body, x, y, z);
           if (d >= want) break;
           const gx = blendPrims(body, x + q, y, z) - blendPrims(body, x - q, y, z), gy = blendPrims(body, x, y + q, z) - blendPrims(body, x, y - q, z), gz = blendPrims(body, x, y, z + q) - blendPrims(body, x, y, z - q), gl = Math.hypot(gx, gy, gz) || 1;
           e.pos[i * 3] += (gx / gl) * (want - d); e.pos[i * 3 + 1] += (gy / gl) * (want - d) * 0.4; e.pos[i * 3 + 2] += (gz / gl) * (want - d) * 0.4;

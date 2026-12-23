@@ -15,6 +15,7 @@ import {
 import { applyWorldSurface, createNaturalSurface } from './surfaces';
 import { batchStatic, buildBoulderGeometry, buildCityBlocks, buildDebris, buildGrass, buildHeapGeometry, buildTrees, RubbleHeap, TreePlacement } from './scenery';
 import { buildBackdrop, BackdropHandle } from './backdrop';
+import { SolidField } from './solids';
 import { ScenarioSpec, UsarTeamLevel, VictimSpec } from './types';
 import { buildSurvivor, buildUsarTeamNpc, UsarNpcHandle } from './usarTeam';
 
@@ -54,6 +55,8 @@ export interface BuiltWorld {
   usarNpcs: UsarNpcHandle[];
   groundHeightAt: (x: number, z: number) => number;
   backdrop: BackdropHandle;
+  /** Everything rigid that is drawn, for the dog and the handler alike. */
+  solids: SolidField;
   dispose: () => void;
 }
 
@@ -269,6 +272,7 @@ export function buildDisasterWorld(
   }
   terrainGeo.computeVertexNormals();
   const terrainMesh = new THREE.Mesh(terrainGeo, groundMat);
+  terrainMesh.userData.soft = true;
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
   disposables.push(terrainGeo);
@@ -290,6 +294,8 @@ export function buildDisasterWorld(
     const hw = w * 0.5;
     const hh = h * 0.5;
     const hd = d * 0.5;
+    // Faces share their corners: one draw per corner keeps the block closed after chipping it
+    const drawn = new Map<string, number>();
     for (let i = 0; i < pos.count; i++) {
       let px = pos.getX(i);
       let py = pos.getY(i);
@@ -300,7 +306,9 @@ export function buildDisasterWorld(
       const edgeZ = Math.abs(pz) / Math.max(0.01, hd);
       const edgeFactor = Math.min(1, (edgeX * edgeZ + edgeY * 0.35) * 0.85);
       const n1 = Math.sin(px * 1.9 + seedVal) * Math.cos(pz * 2.1 - seedVal * 0.7);
-      const n2 = (rng() - 0.5) * 1.35;
+      const corner = `${px.toFixed(3)},${py.toFixed(3)},${pz.toFixed(3)}`;
+      if (!drawn.has(corner)) drawn.set(corner, (rng() - 0.5) * 1.35);
+      const n2 = drawn.get(corner)!;
       const chip = (n1 * 0.5 + n2 * 0.5) * intensity * edgeFactor;
       if (Math.abs(px) > hw * 0.88) px += Math.sign(px) * chip * 0.68;
       if (Math.abs(pz) > hd * 0.88) pz += Math.sign(pz) * chip * 0.68;
@@ -1190,6 +1198,7 @@ export function buildDisasterWorld(
     const fenceRingGeo = new THREE.CylinderGeometry(fenceR, fenceR, 2.2, 24, 1, true);
     const fenceMesh = new THREE.Mesh(fenceRingGeo, wireMat);
     fenceMesh.position.y = 1.1;
+    fenceMesh.userData.solid = true;
     group.add(posts, fenceMesh);
     disposables.push(postGeo, wireMat, fenceRingGeo);
 
@@ -1460,7 +1469,9 @@ export function buildDisasterWorld(
       tg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       tg.setIndex(idx);
       tg.computeVertexNormals();
-      group.add(new THREE.Mesh(tg, tapeMat));
+      const strip = new THREE.Mesh(tg, tapeMat);
+      strip.userData.soft = true;
+      group.add(strip);
       disposables.push(tg);
     });
   }
@@ -1636,6 +1647,9 @@ export function buildDisasterWorld(
     group.add(buildGrass(n, spots, groundHeightAt, arch === 'rural' ? 0.9 : arch === 'urban' ? 0.7 : 0.35, rand, disposables));
   }
 
+  for (const npc of usarNpcs) npc.group.userData.person = true;
+  const solids = new SolidField(group, scenario.playRadius + 1.5, groundHeightAt, getDeploymentZones(scenario).map((z) => [z.position[0], z.position[2]]));
+
   const keep = new Set<THREE.Object3D>([backdrop.mesh, terrainMesh]);
   for (const npc of usarNpcs) keep.add(npc.group);
   for (const v of victimNodes) { keep.add(v.markingMesh); keep.add(v.beaconLight); }
@@ -1648,6 +1662,7 @@ export function buildDisasterWorld(
     usarNpcs,
     groundHeightAt,
     backdrop,
+    solids,
     dispose: () => {
       backdrop.dispose();
       for (const d of disposables) {

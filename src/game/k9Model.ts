@@ -9,6 +9,7 @@ import {
   sculptDog,
   SculptedDog,
 } from './k9Sculpt';
+import { K9Posture } from './k9Brain';
 import { createContactShadowTexture, createSarVestTexture, createTacticalFabricTextureSet } from './textures';
 import { BreedSpec, K9BehaviorState } from './types';
 
@@ -27,10 +28,15 @@ interface Foot {
   curl: number;
   stepT: number; // idle re-placement step
   stepFrom: THREE.Vector3;
+  rough: number;
+  wide: number;
 }
 
 export interface K9Environment {
   groundHeightAt?: (x: number, z: number) => number;
+  /** Underside of what is overhead, and whether a point is inside something rigid. */
+  roofAt?: (x: number, z: number) => number;
+  solidAt?: (x: number, y: number, z: number) => boolean;
   wetness?: number;
   windX?: number;
   windZ?: number;
@@ -41,6 +47,10 @@ export interface K9QualityOptions {
   shells: number;
 }
 
+const _v4c = new THREE.Vector3();
+const _v3b = new THREE.Vector3();
+const _qh = new THREE.Quaternion();
+const _eh = new THREE.Euler();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -449,7 +459,7 @@ export class K9UnitModel {
 
     const mk = (id: FootId): Foot => ({
       id, front: id[0] === 'f', side: id[1] === 'l' ? -1 : 1,
-      plant: new THREE.Vector3(), lift: new THREE.Vector3(), now: new THREE.Vector3(), swing: 0, offset: 0, curl: 0, stepT: 0, stepFrom: new THREE.Vector3(),
+      plant: new THREE.Vector3(), lift: new THREE.Vector3(), now: new THREE.Vector3(), swing: 0, offset: 0, curl: 0, stepT: 0, stepFrom: new THREE.Vector3(), rough: 1, wide: 0,
     });
     this.feet = { fl: mk('fl'), fr: mk('fr'), bl: mk('bl'), br: mk('br') };
     this.pelvisY = this.bind.pelvis.y;
@@ -578,10 +588,45 @@ export class K9UnitModel {
     this.noseHigh = v;
   }
 
+  /** What the dog is doing with its body: head, tail, crouch, small gestures. */
+  public setPosture(p: K9Posture | null): void { this.post = p; }
+
+  /** Height of the roof above the ground here; low roofs make it crouch and crawl. */
+  public setHeadroom(m: number): void { this.headroom = m; }
+
+  /** Progress of a jump 0..1, or null with its feet on the ground. */
+  public setLeap(s: number | null, rise: number): void { this.leapS = s; this.leapRise = rise; }
+
+  /** How far the dog still has to turn: the head leads and the spine follows. */
+  public setTurn(err: number): void { this.turnErr = err; }
+
   /** One bark: call together with the sound so mouth, chest and voice agree. */
   public triggerBark(): void {
     this.barkEnv = 1;
   }
+
+  private post: K9Posture | null = null;
+  private headroom = 9;
+  private leapS: number | null = null;
+  private leapRise = 0;
+  private turnErr = 0;
+  private crouch = 0;
+  private hF = 0;
+  private tuckF = 0;
+  private tuckB = 0;
+  private readonly tails = [0, 0];
+  private hB = 0;
+  private wagPh = 0;
+  private shake = 0;
+  private poke = 0;
+  private pawUp = 0;
+  private pawSide: FootId = 'fl';
+  private stride = 1;
+  private strideTo = 1;
+  private strideT = 0;
+  private lean = 0;
+  private leanTo = 0;
+  private gaitNow: 'walk' | 'trot' | 'gallop' = 'walk';
 
   private groundAt(x: number, z: number): number {
     return this.env.groundHeightAt ? this.env.groundHeightAt(x, z) : this.root.position.y;
@@ -675,20 +720,52 @@ export class K9UnitModel {
     const lnU = Math.log(Math.max(0.35, u / Math.sqrt(h)));
     const freq = clamp(1.31 + 0.76 * lnU, 0.75, 3.1) / Math.sqrt(h);
     const duty = clamp(0.65 - 0.21 * lnU, 0.27, 0.74);
-    const gait = u < 1.35 ? 'walk' : u < 3.5 ? 'trot' : 'gallop';
+    // Changes gait late, as animals do, instead of flickering around a threshold
+    const g0 = this.gaitNow;
+    if (g0 === 'walk' ? u > 1.5 : g0 === 'trot' && u < 1.15) this.gaitNow = g0 === 'walk' ? 'trot' : 'walk';
+    else if (g0 === 'trot' ? u > 3.25 : g0 === 'gallop' && u < 2.75) this.gaitNow = g0 === 'trot' ? 'gallop' : 'trot';
+    const gait = this.gaitNow;
+    // Stride length wanders from step to step
+    this.strideT -= dt;
+    if (this.strideT <= 0) { this.strideT = 0.3 + Math.random() * 0.8; this.strideTo = 0.9 + Math.random() * 0.22; }
+    this.stride = damp(this.stride, this.strideTo, 3, dt);
     const target = GAIT_PHASES[gait];
     for (const id of FEET) {
       let d = target[id] - this.gaitOff[id];
       d -= Math.round(d);
       this.gaitOff[id] = fract(this.gaitOff[id] + d * (1 - Math.exp(-5 * dt)));
     }
-    if (moving) this.phase = fract(this.phase + freq * dt);
-    const stanceT = duty / freq, swingT = (1 - duty) / freq;
-    const gallopW = clamp((u - 3.1) / 1.2, 0, 1);
+    const beat = freq / this.stride;
+    if (moving) this.phase = fract(this.phase + beat * dt);
+    const stanceT = duty / beat, swingT = (1 - duty) / beat;
+    const gallopW = clamp((u - 2.8) / 1.2, 0, 1);
+    const P = this.post;
+    const leap = this.leapS;
+    this.shake = damp(this.shake, P?.gesture === 'shake' ? 1 : 0, 9, dt);
+    this.poke = damp(this.poke, P?.gesture === 'poke' ? 1 : 0, 5, dt);
+    if (P?.gesture === 'paw' && this.pawUp < 0.02) this.pawSide = Math.random() < 0.5 ? 'fl' : 'fr';
+    this.pawUp = damp(this.pawUp, P?.gesture === 'paw' && !moving ? 1 : 0, 6, dt);
 
     for (const id of FEET) {
       const f = this.feet[id];
       this.neutral(f, _v1);
+      if (leap !== null) {
+        // Gathers, springs off the hind legs, reaches for the landing with the front ones
+        const s = leap, a = f.front ? 0.12 : 0.24, z = f.front ? 0.8 : 0.96;
+        const air = clamp((s - a) / 0.16, 0, 1) * clamp((z + 0.04 - s) / 0.14, 0, 1);
+        _v1.z += (f.front ? lerp(0.05, 0.2, s) : lerp(-0.2, 0.12, s)) * air;
+        this.toWorld(_v1, _v2);
+        const g = this.groundAt(_v2.x, _v2.z);
+        _v2.y = lerp(g, Math.max(g + 0.02, pos.y + (f.front ? 0.2 : 0.13) * h), air);
+        if (air < 0.02 && s < 0.5) _v2.copy(f.now);
+        f.now.lerp(_v2, 1 - Math.exp(-26 * dt));
+        f.curl = damp(f.curl, air * (f.front ? 0.9 - s * 0.7 : 1), 18, dt);
+        f.plant.copy(f.now);
+        f.lift.copy(f.now);
+        f.swing = 0.5;
+        f.stepT = 0;
+        continue;
+      }
       if (!moving) {
         // Standing: re-place a paw only when it is out of position, one at a time
         this.toWorld(_v1, _v2);
@@ -718,20 +795,29 @@ export class K9UnitModel {
         f.curl = damp(f.curl, 0, 26, dt);
       } else {
         const s = (p - duty) / (1 - duty);
-        if (f.swing === 0) f.lift.copy(f.now);
+        if (f.swing === 0) { f.lift.copy(f.now); f.rough = 0.75 + Math.random() * 0.65; f.wide = (Math.random() - 0.5) * 0.03; }
         f.swing = Math.max(0.001, s);
         const remain = (1 - s) * swingT;
         // Land ahead so the paw passes under its joint at mid-stance
         const reach = remain + stanceT * (f.front ? 0.52 : 0.46);
+        _v1.x += f.wide;
         this.toWorld(_v1, _v2);
         _v2.addScaledVector(this.vel, reach);
         _v2.y = this.groundAt(_v2.x, _v2.z);
         const e = s < 0.5 ? 2 * s * s : 1 - Math.pow(-2 * s + 2, 2) / 2;
         const liftH = (0.035 + 0.026 * Math.min(u, 4.5)) * h * (f.front ? 1.05 : 0.95);
         f.now.lerpVectors(f.lift, _v2, e);
-        f.now.y += Math.sin(Math.min(1, s * 1.08) * Math.PI) * liftH;
+        // Clears whatever lies between where the paw was and where it goes
+        const bump = Math.max(0, this.groundAt((f.lift.x + _v2.x) / 2, (f.lift.z + _v2.z) / 2) - Math.max(f.lift.y, _v2.y));
+        f.now.y += Math.sin(Math.min(1, s * 1.08) * Math.PI) * (liftH * f.rough + Math.min(0.2, bump * 1.15 + Math.abs(_v2.y - f.lift.y) * 0.25));
         f.curl = Math.sin(Math.pow(s, 0.75) * Math.PI) * clamp(0.5 + u * 0.24, 0.5, 1.35);
       }
+    }
+    if (this.pawUp > 0.02 && !moving) {
+      const f = this.feet[this.pawSide];
+      f.now.y += (0.115 + Math.sin(timeSec * 2.3) * 0.008) * h * this.pawUp;
+      f.now.x += Math.sin(this.root.rotation.y) * -0.02 * this.pawUp;
+      f.curl = 1.05 * this.pawUp;
     }
     // Penetration behaviour: the dog scrapes at the source between barks
     if (this.digW > 0.02 && !moving) {
@@ -747,46 +833,69 @@ export class K9UnitModel {
     // --- Trunk ---
     const y0 = pos.y;
     const fwdX = Math.sin(this.root.rotation.y), fwdZ = Math.cos(this.root.rotation.y);
-    const hF = this.groundAt(pos.x + fwdX * 0.14 * l, pos.z + fwdZ * 0.14 * l) - y0;
-    const hB = this.groundAt(pos.x - fwdX * 0.26 * l, pos.z - fwdZ * 0.26 * l) - y0;
-    const slope = Math.atan2(hF - hB, 0.4 * l);
+    // Height under each pair of legs, averaged so that one loose stone does not tip the whole dog
+    const under = (o: number) => {
+      let sum = 0;
+      for (const [q, w] of [[-0.12, 0], [0, 0.08], [0, -0.08], [0.12, 0]]) sum += this.groundAt(pos.x + fwdX * (o + q) + fwdZ * w, pos.z + fwdZ * (o + q) - fwdX * w);
+      return sum / 4 - y0;
+    };
+    const lp = leap === null ? 0 : 1;
+    this.hF = damp(this.hF, lp ? 0 : under(0.14 * l), 14, dt);
+    this.hB = damp(this.hB, lp ? 0 : under(-0.27 * l), 14, dt);
+    const hF = this.hF, hB = this.hB;
+    // Room for the back, front and rear separately: it folds only as much as the roof asks, and follows its slope
+    const press = (a: number, b: number, rise: number) => {
+      if (!this.env.roofAt || lp) return 0;
+      let r = 9;
+      for (let o = a; o <= b + 1e-3; o += (b - a) / 3) for (const w of [-0.12, 0, 0.12]) r = Math.min(r, this.env.roofAt(pos.x + fwdX * o * l + fwdZ * w, pos.z + fwdZ * o * l - fwdX * w) - y0);
+      return clamp(rise + 0.735 * h + 0.03 - r, 0, 0.33 * h);
+    };
+    this.tuckF = damp(this.tuckF, press(-0.02, 0.32, hF), 12, dt);
+    this.tuckB = damp(this.tuckB, press(-0.44, -0.08, hB), 12, dt);
+    const slope = lp ? clamp((0.62 - leap!) * 1.1 * (0.45 + Math.max(0, this.leapRise)) + this.leapRise * 0.25, -0.5, 0.6) : Math.atan2(hF - hB, 0.4 * l);
     const ph = this.phase * Math.PI * 2;
     const walkW = moving ? 1 : 0;
     const trotBob = Math.cos(ph * 2) * 0.011 * clamp(u / 2.4, 0, 1) * (1 - gallopW) * walkW;
     const galBob = Math.sin(ph + 0.6) * 0.03 * gallopW;
-    const galPitch = Math.sin(ph - 0.5) * 0.115 * gallopW;
+    const galPitch = Math.sin(ph - 0.5) * 0.15 * gallopW;
     const breathe = Math.sin(this.pant * 0.5) * 0.0022;
     this.barkEnv = Math.max(0, this.barkEnv - dt / 0.2);
     const bk = this.barkEnv > 0 ? Math.sin((1 - this.barkEnv) * Math.PI) : 0;
     this.barkPose = damp(this.barkPose, bk, 30, dt);
 
     const standY = this.bind.pelvis.y * (1 - 0.018 * walkW - 0.05 * gallopW);
-    const trackCrouch = state === 'scent_tracking' ? 0.02 * h : 0;
+    // Folds down to pass under a roof, stalks while pinning a scent
+    const tuck = Math.max((P?.low ?? 0) * 0.055 * h, this.poke * 0.025 * h, lp ? (leap! < 0.14 ? 0.07 : leap! > 0.88 ? 0.06 : 0) * h : 0);
+    this.crouch = damp(this.crouch, tuck, lp ? 16 : 6, dt);
+    const trackCrouch = Math.max(this.crouch, this.tuckB);
     let pY = lerp(standY + hB - trackCrouch, 0.162 * h + hB, this.wSit);
     pY = lerp(pY, 0.152 * h + hB, this.wDown);
-    let pP = -slope + galPitch + clamp(-this.accel * 0.006, -0.06, 0.06);
+    let pP = -slope + galPitch + clamp(-this.accel * 0.013, -0.13, 0.15) + this.poke * 0.23 + Math.atan2(this.tuckF - Math.max(this.tuckB, this.crouch * 0.6), 0.44 * l) * (this.tuckF + this.tuckB > 0.005 ? 1 : 0);
     pP = lerp(pP, -0.94 - slope, this.wSit);
     pP = lerp(pP, -0.13 - slope, this.wDown);
     pP += (this.digW * 0.1 + this.wDrink * 0.14) - this.barkPose * 0.055 + this.wPlay * (0.12 + Math.sin(timeSec * 9) * 0.05);
     this.pelvisY = damp(this.pelvisY, pY, 11, dt);
     this.pelvisPitch = damp(this.pelvisPitch, pP, gallopW > 0.3 ? 30 : 10, dt);
-    this.pelvisRoll = damp(this.pelvisRoll, clamp(-this.yawRate * u * 0.022, -0.22, 0.22) + Math.sin(ph) * 0.028 * walkW * (1 - gallopW), 9, dt);
-    this.spineBend = damp(this.spineBend, clamp(this.yawRate * 0.085, -0.3, 0.3), 7, dt);
+    this.pelvisRoll = damp(this.pelvisRoll, clamp(-this.yawRate * u * 0.022, -0.22, 0.22) + Math.sin(ph) * (u < 1.3 ? 0.05 : 0.026) * walkW * (1 - gallopW), 9, dt);
+    if (Math.random() < dt * 0.6) this.leanTo = moving ? 0 : (Math.random() - 0.5) * 0.03;
+    this.lean = damp(this.lean, this.leanTo, 2.2, dt);
+    const wring = this.shake * Math.sin(timeSec * 46) * 0.26;
+    this.spineBend = damp(this.spineBend, clamp(this.yawRate * 0.1 + this.turnErr * 0.16, -0.52, 0.52), 7, dt);
 
     const pelvis = this.bones.pelvis, spine = this.bones.spine, chest = this.bones.chest;
-    const sway = Math.sin(ph) * 0.0075 * walkW * (1 - gallopW);
+    const sway = Math.sin(ph) * (u < 1.3 ? 0.013 : 0.007) * walkW * (1 - gallopW) + this.lean;
     pelvis.position.set(sway, this.pelvisY + trotBob + galBob + breathe, lerp(lerp(this.bind.pelvis.z, -0.145 * l, this.wSit), -0.2 * l, this.wDown) + this.barkPose * -0.012);
-    _qe.setFromEuler(new THREE.Euler(this.pelvisPitch, -this.spineBend * 0.5 + Math.sin(ph) * 0.03 * walkW * (1 - gallopW), this.pelvisRoll, 'YXZ'));
+    _qe.setFromEuler(new THREE.Euler(this.pelvisPitch, -this.spineBend * 0.5 + Math.sin(ph) * 0.03 * walkW * (1 - gallopW), this.pelvisRoll + wring * 0.8, 'YXZ'));
     pelvis.quaternion.copy(_qe);
     const flex = Math.sin(ph + 1.1) * 0.2 * gallopW;
     _qs.setFromEuler(new THREE.Euler(lerp(flex, 0.12, this.wSit) - this.wDown * 0.03, this.spineBend * 0.7, 0));
     spine.quaternion.copy(_qs);
-    _qc.setFromEuler(new THREE.Euler(lerp(flex * 0.7, 0.2, this.wSit) - this.barkPose * 0.05, this.spineBend * 0.7 - Math.sin(ph) * 0.03 * walkW * (1 - gallopW), -this.pelvisRoll * 0.4));
+    _qc.setFromEuler(new THREE.Euler(lerp(flex * 0.7, 0.2, this.wSit) - this.barkPose * 0.05, this.spineBend * 0.7 - Math.sin(ph) * 0.03 * walkW * (1 - gallopW), -this.pelvisRoll * 0.4 - wring * 1.7));
     chest.quaternion.copy(_qc);
 
     const spineQ = _q1.copy(pelvis.quaternion).multiply(spine.quaternion);
     const spineP = _v3.copy(this.off.spine).applyQuaternion(pelvis.quaternion).add(pelvis.position);
-    const chestP = _v4.copy(this.off.chest).applyQuaternion(spineQ).add(spineP);
+    const chestP = _v4c.copy(this.off.chest).applyQuaternion(spineQ).add(spineP);
     const chestQ = spineQ.clone().multiply(chest.quaternion);
     const chestPitch = Math.atan2(-_v5.copy(Z).applyQuaternion(chestQ).y, Math.hypot(_v5.x, _v5.z));
 
@@ -805,13 +914,13 @@ export class K9UnitModel {
     if (moving) { neckE = 0.28 + 0.24 * clamp(u / 4, 0, 1); headP = 0.06; }
     if (state === 'searching' || state === 'fan_searching' || state === 'directed') {
       // Air scenting: nose about level with the back, sampling side to side
-      neckE = lerp(0.72, 0.16, this.noseHigh);
-      headP = lerp(0.32, -0.16, this.noseHigh);
-      headY = Math.sin(seek * 1.7) * 0.26 + Math.sin(seek * 3.9 + 1) * 0.12;
+      neckE = lerp(1.12, 0.1, this.noseHigh);
+      headP = lerp(0.62, -0.2, this.noseHigh);
+      headY = P?.headYaw ?? 0;
     } else if (state === 'scent_tracking') {
       neckE = lerp(1.08, 0.2, this.noseHigh);
       headP = lerp(0.62, -0.2, this.noseHigh);
-      headY = Math.sin(seek * 5.4) * (0.16 + (1 - scentStrength) * 0.24);
+      headY = P?.headYaw ?? 0;
     } else if (alert) {
       neckE = 0.18 + this.digW * 0.8;
       headP = 0.3 + this.digW * 0.3;
@@ -819,6 +928,15 @@ export class K9UnitModel {
       neckE = 1.1; headP = 0.72; headY = Math.sin(seek * 3.2) * 0.3;
     } else if (isDown) { neckE = 0.42; headP = 0.1; }
     else if (sit) { neckE = 0.02; headP = 0.0; headY = Math.sin(seek * 0.37) * 0.35 * (fract(seek * 0.06) > 0.4 ? 1 : 0.1); }
+    neckE = lerp(neckE, 1.1, this.poke);
+    headP = lerp(headP, 0.6 + Math.sin(timeSec * 7.3) * 0.05, this.poke);
+    // Under a roof the head goes no higher than the back
+    const squeeze = clamp((1.02 * h - Math.min(this.headroom, 9)) / 0.3, 0, 1);
+    neckE = lerp(neckE, Math.max(neckE, 0.86), squeeze);
+    headP = lerp(headP, Math.max(headP, 0.12), squeeze);
+    if (lp) { neckE = 0.34; headP = 0.1 - slope * 0.4; headY *= 0.3; }
+    // Eyes and nose go into a turn before the shoulders do
+    if (moving) headY = clamp(headY + this.turnErr * 0.55, -1.15, 1.15);
     if (this.wDrink > 0.02) { neckE = lerp(neckE, 1.75, this.wDrink); headP = lerp(headP, 1.0 + Math.sin(timeSec * 17) * 0.05, this.wDrink); headY *= 1 - this.wDrink; }
     if (play) { headY = Math.sin(timeSec * 13) * 0.42; neckE = 0.4 + Math.sin(timeSec * 6.5) * 0.12; headP = 0.15; }
 
@@ -828,7 +946,7 @@ export class K9UnitModel {
       _v2.sub(_v5.set(0, this.bind.head.y, 0.3 * l));
       const yw = Math.atan2(_v2.x, _v2.z);
       const pit = -Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z));
-      const w = alert ? 0.9 * (1 - this.digW) : sit || state === 'heel' ? (moving ? 0.35 : 0.85) : 0.5;
+      const w = alert ? 0.9 * (1 - this.digW) : sit || state === 'heel' ? (moving ? 0.35 : 0.85) : P?.glance ? 0.92 : 0.5;
       if (Math.abs(yw) < 2.3) {
         headY = lerp(headY, clamp(yw, -1.35, 1.35), w);
         headP = lerp(headP, clamp(pit, -0.75, 0.6), w);
@@ -836,17 +954,51 @@ export class K9UnitModel {
     }
     // Sniffing: quick shallow nods while working scent
     this.sniff += dt * 5.4 * Math.PI * 2;
-    const sn = (state === 'scent_tracking' || state === 'searching' || state === 'fan_searching' || state === 'false_interest') && heatStress < 72 ? Math.sin(this.sniff) * 0.014 : 0;
+    const sn = (state === 'scent_tracking' || state === 'searching' || state === 'fan_searching' || state === 'false_interest') && heatStress < 72 ? Math.sin(this.sniff) * (0.012 + this.poke * 0.02 + (1 - clamp(this.noseHigh, 0, 1)) * 0.012) : 0;
     this.neckE = damp(this.neckE, neckE, 6, dt);
     this.headP = damp(this.headP, headP, 7.5, dt);
     this.headY = damp(this.headY, headY, 6.5, dt);
+
+    if (this.env.solidAt) {
+      // The head goes where there is room for it: up, down or aside, whichever is the smallest change
+      const hits = (nE: number, hY: number, hP: number): number => {
+        const np = nE - chestPitch * 0.82;
+        const a = _v1.copy(this.off.neck1).applyQuaternion(chestQ).add(chestP);
+        const q = _q1.copy(chestQ).multiply(_qh.setFromEuler(_eh.set(np * 0.52, hY * 0.22 + this.spineBend * 0.35, 0, 'YXZ')));
+        a.add(_v2.copy(this.off.neck2).applyQuaternion(q));
+        q.multiply(_qh.setFromEuler(_eh.set(np * 0.48, hY * 0.26, 0, 'YXZ')));
+        a.add(_v2.copy(this.off.head).applyQuaternion(q));
+        _qh.setFromEuler(_eh.set(hP, hY, 0, 'YXZ'));
+        let n = 0;
+        const L = this.dog.spec.nose.z - this.bind.head.z, D = this.dog.spec.nose.y - this.bind.head.y;
+        for (const [z, y, x] of [[-0.02, 0.07, 0], [0.04, 0.03, 0.06], [0.04, 0.03, -0.06], [0.45 * L, D * 0.5 + 0.03, 0], [0.45 * L, D * 0.5 - 0.05, 0], [L + 0.01, D, 0.02], [L + 0.01, D - 0.045, -0.02]]) {
+          _v2.set(x, y, z).applyQuaternion(_qh).add(a);
+          this.toWorld(_v2, _v3b);
+          if (this.env.solidAt!(_v3b.x, _v3b.y, _v3b.z)) n++;
+        }
+        return n;
+      };
+      let best = hits(neckE, headY, headP), cost = best;
+      if (best > 0) {
+        let e1 = neckE, y1 = headY, p1 = headP;
+        for (const dE of [0, -0.25, 0.25, -0.5, 0.5, -0.8, 0.8, -1.1]) for (const k of [1, 0.5, 0, -0.5]) for (const dP of [0, -0.35, 0.35]) {
+          const e = clamp(neckE + dE, -0.35, 1.55), y = k === -0.5 ? -Math.sign(headY || 1) * 0.6 : headY * k, p = clamp(headP + dP, -0.5, 0.95);
+          const c = hits(e, y, p) + Math.abs(dE) * 0.35 + Math.abs(y - headY) * 0.25 + Math.abs(dP) * 0.15 - (Math.abs(e - this.neckE) < 0.2 ? 0.05 : 0);
+          if (c < cost) { cost = c; e1 = e; y1 = y; p1 = p; }
+        }
+        neckE = e1; headY = y1; headP = p1;
+        best = 1;
+      }
+      const fast = best > 0 && hits(this.neckE, this.headY, this.headP) > 0 ? 16 : 0;
+      if (fast) { this.neckE = damp(this.neckE, neckE, fast, dt); this.headP = damp(this.headP, headP, fast, dt); this.headY = damp(this.headY, headY, fast, dt); }
+    }
 
     const nPitch = this.neckE - chestPitch * 0.82 - this.barkPose * 0.16 + (moving ? Math.cos(ph * (gait === 'trot' ? 2 : 1)) * 0.02 : 0);
     const n1 = this.bones.neck1, n2 = this.bones.neck2, head = this.bones.head;
     n1.quaternion.setFromEuler(new THREE.Euler(nPitch * 0.52, this.headY * 0.22 + this.spineBend * 0.35, 0, 'YXZ'));
     n2.quaternion.setFromEuler(new THREE.Euler(nPitch * 0.48, this.headY * 0.26, 0, 'YXZ'));
     const nq = _q2.copy(chestQ).multiply(n1.quaternion).multiply(n2.quaternion);
-    _q3.setFromEuler(new THREE.Euler(this.headP + sn - this.barkPose * 0.22, this.headY, Math.sin(seek * 0.5) * 0.02, 'YXZ'));
+    _q3.setFromEuler(new THREE.Euler(this.headP + sn - this.barkPose * 0.22, this.headY, this.shake * Math.sin(timeSec * 46 + 0.9) * 0.55, 'YXZ'));
     head.quaternion.copy(nq.invert()).multiply(_q3);
 
     // --- Mouth, tongue, eyes, ears ---
@@ -888,10 +1040,32 @@ export class K9UnitModel {
     else if (isDown) { tl = 0.35; wagA = 0.02; wagF = 2; }
     else if (moving) { tl = -0.4; wagA = 0.13; wagF = freq * 6.28; }
     if (this.wSit > 0.5) { tl = -0.7; wagA = 0.12; wagF = 5; }
-    this.tailLift = damp(this.tailLift, tl, 5, dt);
+    if (P && (state === 'scent_tracking' || state === 'searching' || state === 'fan_searching')) {
+      // Tail height and rate follow how interested the dog is, moment to moment
+      tl = -0.12 - 1.05 * P.tail - gallopW * 0.12;
+      wagA = moving && P.tail < 0.45 ? 0.1 + P.tail * 0.3 : 0.07 + P.tail * 0.55;
+      wagF = 4 + P.tail * 13;
+    }
+    if (lp) { tl = -0.9 + leap! * 0.7; wagA = 0.05; }
+    this.wagPh += dt * wagF;
+    if (this.env.solidAt) {
+      // Nothing behind it to bang against: lifts or tucks the tail in tight places
+      const L = this.bind.tail0.distanceTo(this.bind.tail4) * 1.25, b = this.bind.tail0;
+      const free = (a: number): boolean => {
+        for (const t of [0.35, 0.7, 1]) {
+          this.toWorld(_v1.set(0, this.pelvisY + b.y - this.bind.pelvis.y - Math.sin(a) * L * t, b.z - Math.cos(a) * L * t), _v2);
+          if (this.env.solidAt!(_v2.x, _v2.y, _v2.z)) return false;
+        }
+        return true;
+      };
+      if (!free(tl)) { tl = free(-1.45) ? -1.45 : free(0.95) ? 0.95 : 1.25; wagA *= 0.25; }
+    }
+    this.tailLift = damp(this.tailLift, tl, 7, dt);
     for (let i = 0; i < 5; i++) {
-      const lift = this.tailLift * (i === 0 ? 0.62 : i === 1 ? 0.3 : 0.13) + (i === 0 ? this.wSit * -0.72 : this.wSit * -0.12);
-      const w = Math.sin(timeSec * wagF - i * 0.62) * wagA * (i === 0 ? 0.9 : 0.55) - this.yawRate * 0.035;
+      // At a gallop the tail pumps: up as the back rounds, level as it stretches
+      const pump = -(0.25 + Math.sin(ph + 0.8)) * 0.42 * gallopW * (i === 0 ? 0.8 : i === 1 ? 0.45 : 0.1);
+      const lift = pump + this.tailLift * (i === 0 ? 0.62 : i === 1 ? 0.3 : 0.13) + (i === 0 ? this.wSit * -0.72 : this.wSit * -0.12);
+      const w = Math.sin(this.wagPh - i * 0.62) * wagA * (i === 0 ? 0.9 : 0.55) - this.yawRate * 0.035;
       this.bones[`tail${i}` as BoneName].quaternion.setFromEuler(new THREE.Euler(-lift, w, 0, 'YXZ'));
     }
 

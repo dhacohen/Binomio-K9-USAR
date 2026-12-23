@@ -4,7 +4,9 @@ import { BREEDS, getDeploymentZones, SCENARIOS, UI_TEXT, USAR_TEAMS, WEATHER_ORD
 import { HandlerFirstPersonRig } from './handlerView';
 import { worldUniforms } from './surfaces';
 import { Precipitation, Sky, SUN_DIR } from './atmosphere';
+import { K9Body } from './k9Body';
 import { K9Brain } from './k9Brain';
+import { NavPoint } from './solids';
 import { K9QualityOptions, K9UnitModel } from './k9Model';
 import { ScentField, ScentSource } from './scent';
 import { createDustPlumeTexture, drawInsaragMarkingCanvas } from './textures';
@@ -192,10 +194,17 @@ export class SARGameEngine {
   private k9BarkBurstTimer = 0;
   private k9InVoid = false;
   private k9VoidNotified = false;
-  private readonly brain = new K9Brain();
+  private body!: K9Body;
+  private brain!: K9Brain;
   private readonly scentField = new ScentField();
   private scentSources: ScentSource[] = [];
-  private accessPoints: Array<Array<[number, number]>> = [];
+  private accessPoints: NavPoint[][] = [];
+  private k9AlertT = 0;
+  private k9Footing = 1;
+  private k9PinpointNeed = 1.2;
+  private k9AlertYaw = 0;
+  private k9AlertPoke = false;
+  private k9AlertSpot: NavPoint | null = null;
   private k9ReactTimer = 0;
   private k9PinpointTimer = 0;
   private k9RewardTimer = 0;
@@ -536,7 +545,8 @@ export class SARGameEngine {
     this.k9 = new K9UnitModel(breed, scenario.teamCode, this.maxAnisotropy, this.k9Quality);
     this.k9.setHarnessCamActive(this.cameraMode === 'k9_cam', this.k9CamIr);
     this.scene.add(this.k9.root);
-    this.placeK9OnGround(this.k9Pos.x, this.k9Pos.z);
+    if (this.body) this.body.len = breed.lengthScale;
+    this.syncK9();
   }
 
   private resetPositions(): void {
@@ -545,15 +555,20 @@ export class SARGameEngine {
     const zone = zones.find((z) => z.id === this.deploymentZoneId) ?? zones[0];
     this.deploymentZoneId = zone.id;
     const [sx, , sz] = zone.position;
-    this.playerPos.set(sx, this.world?.groundHeightAt(sx, sz) ?? 0, sz);
+    this.playerPos.set(sx, this.world?.solids.floor(sx, sz, this.world.groundHeightAt(sx, sz)) ?? 0, sz);
     this.playerYaw = zone.yaw;
     this.playerPitch = -0.04;
     this.crouching = false;
 
     const sinY = Math.sin(zone.yaw);
     const cosY = Math.cos(zone.yaw);
-    this.k9Pos.set(sx - cosY * 1.35 - sinY * 0.7, 0, sz + sinY * 1.35 - cosY * 0.7);
-    this.k9Yaw = zone.yaw;
+    if (this.world) {
+      this.body = new K9Body(this.world.solids);
+      this.body.len = BREEDS[this.breedId].lengthScale;
+      this.brain = new K9Brain(this.world.solids, this.body);
+      const kx = sx - cosY * 1.35 - sinY * 0.7, kz = sz + sinY * 1.35 - cosY * 0.7;
+      this.body.place(kx, kz, zone.yaw + Math.PI, this.world.groundHeightAt(kx, kz));
+    }
     this.k9State = 'heel';
     this.k9Command = 'recall';
     this.k9ActiveVictim = null;
@@ -569,7 +584,7 @@ export class SARGameEngine {
     this.cameraMode = 'handler';
     this.k9CamIr = false;
     this.k9?.setHarnessCamActive(false, false);
-    this.placeK9OnGround(this.k9Pos.x, this.k9Pos.z);
+    this.syncK9();
 
     this.windFromDeg = scenario.windBaseDeg;
     this.windSpeedMs = scenario.windBaseSpeed;
@@ -580,12 +595,12 @@ export class SARGameEngine {
     this.k9PinpointTimer = 0;
     this.k9RewardTimer = 0;
     this.k9Speed = 0;
-    this.brain.reset();
+    this.brain?.reset();
     if (this.world) {
       this.scentSources = this.world.victimNodes.map((n) => ({
         x: n.spec.position[0], z: n.spec.position[2], strength: n.spec.isLive ? 1 : 0.5, active: true,
       }));
-      this.accessPoints = this.world.victimNodes.map((n) => this.findAccessPoints(n.spec.position[0], n.spec.position[2]));
+      this.accessPoints = this.world.victimNodes.map((n) => this.findAccess(n.spec.position[0], n.spec.position[2]));
       const [wx, wz] = this.windVector();
       this.scentField.reset(this.scentSources, wx, wz);
     }
@@ -618,11 +633,13 @@ export class SARGameEngine {
     return [Math.sin(toward) * this.windSpeedMs, -Math.cos(toward) * this.windSpeedMs];
   }
 
-  private placeK9OnGround(x: number, z: number): void {
-    if (!this.k9 || !this.world) return;
-    const gy = this.world.groundHeightAt(x, z);
-    this.k9Pos.set(x, gy, z);
-    this.k9.root.position.set(x, gy, z);
+  /** Copies the simulated body to everything that draws or listens to the dog. */
+  private syncK9(): void {
+    if (!this.k9 || !this.body) return;
+    this.k9Pos.set(this.body.x, this.body.y, this.body.z);
+    this.k9Yaw = this.body.yaw;
+    this.k9Speed = Math.abs(this.body.speed);
+    this.k9.root.position.copy(this.k9Pos);
     this.k9.root.rotation.y = this.k9Yaw;
   }
 
@@ -911,7 +928,9 @@ export class SARGameEngine {
         tx *= maxR / r;
         tz *= maxR / r;
       }
-      this.k9Target.set(tx, this.world.groundHeightAt(tx, tz), tz);
+      const spot = this.world.solids.nearest(tx, tz, this.world.groundHeightAt(tx, tz), 5);
+      if (spot >= 0) { const p = this.world.solids.point(spot); tx = p.x; tz = p.z; this.k9Target.set(p.x, p.y, p.z); }
+      else this.k9Target.set(tx, this.world.groundHeightAt(tx, tz), tz);
       this.directRing.position.set(tx, this.k9Target.y + 0.12, tz);
       this.directRingTimer = 3.2;
       this.audio.playWhistleCommand('double');
@@ -1192,68 +1211,53 @@ export class SARGameEngine {
     };
   }
 
-  /** Free ground closest to a buried victim: where scent escapes and where a dog can stand to alert. */
-  private findAccessPoints(vx: number, vz: number): Array<[number, number]> {
-    if (!this.isBlockedForDog(vx, vz)) return [[vx, vz]];
-    const maxR = SCENARIOS[this.scenarioId].playRadius - 2;
-    const pts: Array<[number, number, number]> = [];
-    let rMin = Infinity;
-    for (let r = 0.5; r < 8 && r < rMin + 0.8; r += 0.25) {
-      for (let k = 0; k < 32; k++) {
-        const a = (k / 32) * Math.PI * 2;
-        const x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r;
-        if (Math.hypot(x, z) > maxR || this.isBlockedForDog(x, z)) continue;
-        rMin = Math.min(rMin, r);
-        pts.push([x, z, r]);
-      }
-    }
-    return pts.length ? pts.map(([x, z]) => [x, z]) : [[vx, vz]];
+  /** Reachable ground closest to a buried victim: where scent escapes and where a dog can stand to alert. */
+  private findAccess(vx: number, vz: number): NavPoint[] {
+    const f = this.world!.solids, y = this.world!.groundHeightAt(vx, vz);
+    const ring = f.ring(vx, vz, y, 4.5);
+    if (ring.length) return ring;
+    const i = f.nearest(vx, vz, y, 9);
+    return [i >= 0 ? f.point(i) : { x: vx, y, z: vz, leap: false }];
   }
 
-  private nearestAccess(idx: number, x: number, z: number): [number, number] {
-    let best = this.accessPoints[idx]?.[0] ?? [x, z];
-    let bd = Infinity;
-    for (const p of this.accessPoints[idx] ?? []) {
-      const d = Math.hypot(p[0] - x, p[1] - z);
+  private nearestAccess(idx: number, x: number, z: number): NavPoint {
+    const list = this.accessPoints[idx] ?? [];
+    let best = list[0] ?? { x, y: this.k9Pos.y, z, leap: false }, bd = Infinity;
+    for (const p of list) {
+      const d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) { bd = d; best = p; }
     }
     return best;
   }
 
-  private isBlockedForDog(x: number, z: number): boolean {
-    if (!this.world) return false;
-    for (const c of this.world.colliders) {
-      if (c.humanOnly) continue;
-      if (x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5) return true;
-    }
-    return false;
-  }
-
-  private resolveCollisions(pos: THREE.Vector3, radius: number, isDog = false): void {
+  /** The handler is solid too: slides along whatever stands in the way and never walks through the dog. */
+  private settlePlayer(ox: number, oz: number): void {
     if (!this.world) return;
-    for (const c of this.world.colliders) {
-      if (isDog && c.humanOnly) continue; // Dogs can crawl inside low collapsed voids!
-      const closestX = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
-      const closestZ = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
-      const dx = pos.x - closestX;
-      const dz = pos.z - closestZ;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < radius * radius) {
-        const d = Math.sqrt(dSq);
-        if (d > 0.0001) {
-          pos.x = closestX + (dx / d) * radius;
-          pos.z = closestZ + (dz / d) * radius;
-        } else {
-          pos.z = c.maxZ + radius;
-        }
-      }
-    }
-
+    const f = this.world.solids, p = this.playerPos;
+    const tall = this.crouching ? 1.15 : 1.72;
     const maxR = SCENARIOS[this.scenarioId].playRadius - 1.5;
-    const r = Math.hypot(pos.x, pos.z);
-    if (r > maxR) {
-      pos.x *= maxR / r;
-      pos.z *= maxR / r;
+    const ok = (x: number, z: number): boolean => {
+      const y = f.floor(x, z, p.y);
+      return y - p.y < 0.6 && f.personFits(x, z, y, tall) && Math.hypot(x, z) <= maxR;
+    };
+    if (!ok(p.x, p.z) && ok(ox, oz)) {
+      const dx = p.x - ox, dz = p.z - oz;
+      let done = false;
+      for (const a of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.5, -1.5]) {
+        const c = Math.cos(a), s = Math.sin(a), k = Math.max(0.12, c);
+        const x = ox + (dx * c - dz * s) * k, z = oz + (dx * s + dz * c) * k;
+        if (ok(x, z)) { p.x = x; p.z = z; done = true; break; }
+      }
+      if (!done) { p.x = ox; p.z = oz; }
+    } else {
+      const r = Math.hypot(p.x, p.z);
+      if (r > maxR) { p.x *= maxR / r; p.z *= maxR / r; }
+    }
+    // Gives way to a dog that has nowhere to step aside
+    this.body.setPeople([[p.x, p.z, 0.24]]);
+    if (this.body.yieldTo(1 / 60)) {
+      const gap = (x: number, z: number) => Math.min(...[-0.3, 0, 0.3, 0.5].map((o) => Math.hypot(this.body.x + Math.sin(this.body.yaw) * o - x, this.body.z + Math.cos(this.body.yaw) * o - z)));
+      if (gap(p.x, p.z) < 0.36 && gap(ox, oz) > gap(p.x, p.z)) { p.x = ox; p.z = oz; }
     }
   }
 
@@ -1383,7 +1387,7 @@ export class SARGameEngine {
       const vz = (-cos * nf - sin * ns) * baseSpeed;
       this.playerPos.x += vx * dt;
       this.playerPos.z += vz * dt;
-      this.resolveCollisions(this.playerPos, 0.55);
+      this.settlePlayer(this.playerPos.x - vx * dt, this.playerPos.z - vz * dt);
       this.moveSpeed = THREE.MathUtils.damp(this.moveSpeed, baseSpeed, 10, dt);
 
       this.stepAccum += dt * (sprinting ? 2.6 : this.crouching ? 1.2 : 1.9);
@@ -1396,7 +1400,7 @@ export class SARGameEngine {
       this.moveSpeed = THREE.MathUtils.damp(this.moveSpeed, 0, 12, dt);
     }
 
-    const groundY = this.world?.groundHeightAt(this.playerPos.x, this.playerPos.z) ?? 0;
+    const groundY = this.world?.solids.floor(this.playerPos.x, this.playerPos.z, this.playerPos.y) ?? 0;
     this.playerPos.y = THREE.MathUtils.damp(this.playerPos.y, groundY, 14, dt);
 
     const eyeH = this.crouching ? 1.05 : 1.66;
@@ -1455,29 +1459,34 @@ export class SARGameEngine {
     const scent = this.evaluateScentAt(noseX, noseZ);
     this.k9ScentStrength = THREE.MathUtils.damp(this.k9ScentStrength, scent.strength, 5, dt);
 
-    // Working pace: a search dog trots; it gallops only when sent or recalled over open ground
-    const agility = breed.stats.agility / 100;
-    const slopeHere = Math.abs(
-      this.world.groundHeightAt(noseX, noseZ) - this.world.groundHeightAt(this.k9Pos.x, this.k9Pos.z)
-    ) / 0.45;
-    const footing = 1 - Math.min(0.45, slopeHere * (1.15 - agility));
-    const tired = this.k9Stamina < 25 ? 0.65 : this.k9HeatStress > 80 ? 0.75 : 1;
-    const trot = (2.2 + (breed.stats.speed / 100) * 1.35) * footing * tired;
-    const gallop = (3.4 + (breed.stats.speed / 100) * 2.6) * footing * tired;
+    // Gaits this dog has in it right now: breed, footing underfoot, tiredness and heat
+    const field = this.world.solids, body = this.body;
+    const agility = breed.stats.agility / 100, sp = breed.stats.speed / 100;
+    const tired = THREE.MathUtils.smoothstep(this.k9Stamina, 5, 45) * (1 - 0.3 * THREE.MathUtils.smoothstep(this.k9HeatStress, 60, 95));
+    let rough = 0;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      rough += Math.abs(field.floor(body.x + Math.cos(a) * 0.35, body.z + Math.sin(a) * 0.35, body.y) - body.y) / 6;
+    }
+    this.k9Footing = THREE.MathUtils.damp(this.k9Footing, 1 - Math.min(0.55, rough * (4.6 - 2.8 * agility)), 5, dt);
+    const ease = this.k9Footing * (0.62 + 0.38 * tired);
+    const walk = (0.95 + sp * 0.25) * (0.8 + 0.2 * ease), trot = (1.75 + sp * 0.75) * ease, gallop = (3.3 + sp * 2.1) * ease;
 
-    let heading = this.k9Yaw;
+    let heading = body.yaw;
     let speedGoal = 0;
-    let turnRate = 5.2;
+    let turnRate = 4.6;
+    let accel = 5;
     let noseHigh = 0.4;
     let look: THREE.Vector3 | null = null;
+    let posture = this.brain.posture;
     this.k9ReactTimer = Math.max(0, this.k9ReactTimer - dt);
+    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24]]);
     const brainIn = {
-      dt, x: this.k9Pos.x, z: this.k9Pos.z, yaw: this.k9Yaw,
-      handlerX: this.playerPos.x, handlerZ: this.playerPos.z, castYaw: this.castYaw,
+      dt, handlerX: this.playerPos.x, handlerZ: this.playerPos.z, handlerMoving: this.moveSpeed > 0.4, castYaw: this.castYaw,
       windX, windZ, maxRadius: scenario.playRadius,
       range: this.k9Command === 'fan_search' ? 16 : 13,
-      gain: this.noseGain(), threshold: 0.17,
-      blocked: (x: number, z: number) => this.isBlockedForDog(x, z),
+      gain: this.noseGain(), threshold: 0.17, scent: scent.strength,
+      walk, trot, gallop, vigour: tired,
     };
     const beginTracking = (): void => {
       this.k9ActiveVictim = scent.victim;
@@ -1486,47 +1495,64 @@ export class SARGameEngine {
       this.brain.beginTrack();
     };
     const eyeY = this.playerPos.y + (this.crouching ? 1.0 : 1.6);
+    const atHandler = () => _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+    const still = (): void => { posture = { noseHigh: 0.5, headYaw: 0, low: 0, tail: 0.3, gesture: 'none', glance: false }; };
 
     if (this.k9State === 'rewarded') {
+      still();
       this.k9RewardTimer -= dt;
-      look = _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
-      heading = Math.atan2(this.playerPos.x - this.k9Pos.x, this.playerPos.z - this.k9Pos.z);
+      look = atHandler();
+      heading = Math.atan2(this.playerPos.x - body.x, this.playerPos.z - body.z);
       if (this.k9RewardTimer <= 0) {
         this.k9State = 'heel';
         this.heelSettled = false;
       }
     } else if (this.k9State === 'staying' || this.k9State === 'aftershock_down' || this.k9State === 'hydrating') {
-      look = this.k9State === 'hydrating' ? null : _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+      still();
+      look = this.k9State === 'hydrating' ? null : atHandler();
     } else if (this.k9ReactTimer > 0) {
       // Hears the order: checks in with the handler, then goes
-      look = _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
-      speedGoal = this.k9Speed * 0.5;
+      still();
+      posture.glance = true;
+      look = atHandler();
+      speedGoal = Math.max(0, body.speed) * 0.5;
     } else if (this.k9Command === 'recall') {
       // Close position at the handler's left. It follows the handler's path, not every glance
+      still();
       const yawGap = Math.atan2(Math.sin(this.playerYaw - this.heelYaw), Math.cos(this.playerYaw - this.heelYaw));
       if (this.moveSpeed > 0.4 || Math.abs(yawGap) > 1.2) this.heelYaw += yawGap * Math.min(1, dt * 2.6);
       const sin = Math.sin(this.heelYaw);
       const cos = Math.cos(this.heelYaw);
-      const hx = this.playerPos.x - cos * 1.2 - sin * 1.15;
-      const hz = this.playerPos.z + sin * 1.2 - cos * 1.15;
-      const d = Math.hypot(hx - this.k9Pos.x, hz - this.k9Pos.z);
-      if (d < 0.28) this.heelSettled = true;
-      else if (d > 0.85) this.heelSettled = false;
+      const hx = this.playerPos.x - cos * 0.95 - sin * 0.75;
+      const hz = this.playerPos.z + sin * 0.95 - cos * 0.75;
+      const d = Math.hypot(hx - body.x, hz - body.z);
+      if (d < 0.32) this.heelSettled = true;
+      else if (d > 0.95) this.heelSettled = false;
       if (!this.heelSettled) {
-        heading = Math.atan2(hx - this.k9Pos.x, hz - this.k9Pos.z);
-        speedGoal = d > 6 ? gallop : d > 2 ? Math.max(trot, this.moveSpeed * 1.1) : Math.min(trot, Math.max(0.75, d * 1.5 + this.moveSpeed * 0.75));
-        turnRate = 6.5;
+        const h = body.steer(dt, hx, hz, this.playerPos.y);
+        heading = h ?? body.avoid(Math.atan2(hx - body.x, hz - body.z), 1);
+        // No route to the exact spot (a wall at the handler's side): being close is good enough
+        if (body.left < 0.25 && d < 2.2) this.heelSettled = true;
+        speedGoal = d > 6 ? gallop : d > 2 ? Math.max(trot, this.moveSpeed * 1.1) : Math.min(trot, Math.max(0.6, d * 1.5 + this.moveSpeed * 0.75));
+        accel = d > 6 ? 7 : 4.5;
+        turnRate = 5.5;
       } else {
+        body.clear();
         heading = this.heelYaw + Math.PI;
-        turnRate = 3;
+        turnRate = 2.6;
       }
-      if (this.moveSpeed < 0.3) look = _vecC.set(this.playerPos.x, eyeY, this.playerPos.z);
+      posture.noseHigh = 0.6;
+      if (this.moveSpeed < 0.3) look = atHandler();
     } else if (this.k9Command === 'direct' && this.k9State === 'directed') {
-      const d = Math.hypot(this.k9Target.x - this.k9Pos.x, this.k9Target.z - this.k9Pos.z);
-      heading = Math.atan2(this.k9Target.x - this.k9Pos.x, this.k9Target.z - this.k9Pos.z);
-      speedGoal = d > 5 ? gallop : trot;
+      const d = Math.hypot(this.k9Target.x - body.x, this.k9Target.z - body.z);
+      const h = body.steer(dt, this.k9Target.x, this.k9Target.z, this.k9Target.y);
+      still();
+      posture.noseHigh = 0.7;
+      heading = h ?? body.yaw;
+      speedGoal = body.left > 5 ? gallop : Math.max(0.9, Math.min(trot * 1.1, body.left * 1.3));
+      accel = 6.5;
       if (scent.victim && scent.strength > 0.3) beginTracking();
-      else if (d < 1.2) {
+      else if (d < 0.8 || h === null) {
         this.k9Command = 'search';
         this.k9State = 'searching';
         this.castYaw = this.playerYaw;
@@ -1534,25 +1560,50 @@ export class SARGameEngine {
       }
     } else if (this.k9State === 'alerting' && this.k9ActiveVictim) {
       // Focused bark alert: stays at the source and keeps barking until the handler arrives
+      still();
       const vPos = this.k9ActiveVictim.spec.position;
-      heading = Math.atan2(vPos[0] - this.k9Pos.x, vPos[2] - this.k9Pos.z);
-      look = _vecC.set(vPos[0], this.k9Pos.y + 0.25, vPos[2]);
+      this.k9AlertT -= dt;
+      if (this.k9AlertT <= 0) {
+        // Never a statue: shuffles, squares up again, throws a look back at the handler
+        this.k9AlertT = 0.7 + Math.random() * 2.2;
+        this.k9AlertYaw = (Math.random() - 0.5) * 0.9;
+        this.k9AlertPoke = Math.random() < 0.35;
+        // Often works its way round to another opening of the same void
+        const near = (this.accessPoints[this.world.victimNodes.indexOf(this.k9ActiveVictim)] ?? []).filter((p) => { const d = Math.hypot(p.x - body.x, p.z - body.z); return d > 0.35 && d < 1.5; });
+        this.k9AlertSpot = Math.random() < 0.4 && near.length ? near[Math.floor(Math.random() * near.length)] : null;
+      }
+      heading = Math.atan2(vPos[0] - body.x, vPos[2] - body.z) + this.k9AlertYaw;
+      turnRate = 2.4;
+      if (this.k9AlertSpot) {
+        const h = body.steer(dt, this.k9AlertSpot.x, this.k9AlertSpot.z, this.k9AlertSpot.y);
+        if (h === null || body.left < 0.2) this.k9AlertSpot = null;
+        else { heading = h; speedGoal = 0.85; turnRate = 5; }
+      }
+      const resting = this.k9BarkTimer > 0.7 && !this.k9AlertSpot;
+      if (resting && this.k9AlertPoke) { posture.gesture = 'poke'; posture.noseHigh = 0; }
+      posture.glance = resting && !this.k9AlertPoke;
+      posture.tail = 1;
+      look = posture.gesture === 'poke' ? null : resting ? atHandler() : _vecC.set(vPos[0], body.y + 0.25, vPos[2]);
       this.k9BarkTimer -= dt;
       if (this.k9BarkTimer <= 0) {
-        const distToPlayer = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
+        const distToPlayer = Math.hypot(body.x - this.playerPos.x, body.z - this.playerPos.z);
         this.audio.playDogBark(distToPlayer, true);
         this.k9.triggerBark();
         this.k9BarksInBout += 1;
-        const boutOver = this.k9BarksInBout >= 4 + Math.floor(Math.random() * 3);
-        this.k9BarkTimer = boutOver ? 1.3 + Math.random() * 0.8 : 0.42 + Math.random() * 0.14;
+        const boutOver = this.k9BarksInBout >= 3 + Math.floor(Math.random() * 5);
+        this.k9BarkTimer = boutOver ? 1.0 + Math.random() * 1.2 : 0.34 + Math.random() * 0.3;
         if (boutOver) this.k9BarksInBout = 0;
       }
     } else if (this.k9State === 'false_interest' && this.k9ActiveVictim) {
       // Residual scent: sniffs, finds no live person, never commits to a sustained bark
+      still();
       const vPos = this.k9ActiveVictim.spec.position;
-      heading = Math.atan2(vPos[0] - this.k9Pos.x, vPos[2] - this.k9Pos.z);
-      look = _vecC.set(vPos[0], this.k9Pos.y, vPos[2]);
-      noseHigh = 0;
+      this.k9AlertT -= dt;
+      if (this.k9AlertT <= 0) { this.k9AlertT = 0.6 + Math.random() * 1.5; this.k9AlertYaw = (Math.random() - 0.5) * 1.1; }
+      heading = Math.atan2(vPos[0] - body.x, vPos[2] - body.z) + this.k9AlertYaw;
+      turnRate = 2;
+      look = _vecC.set(vPos[0], body.y, vPos[2]);
+      posture.noseHigh = 0;
       this.k9BarkTimer -= dt;
       if (this.k9BarkTimer <= 0) {
         // After assessing it, a trained dog leaves dead scent on its own
@@ -1570,21 +1621,27 @@ export class SARGameEngine {
     } else if (this.k9State === 'scent_tracking' && this.k9ActiveVictim) {
       const v = this.k9ActiveVictim;
       const idx = this.world.victimNodes.indexOf(v);
-      const [ax, az] = this.nearestAccess(idx, this.k9Pos.x, this.k9Pos.z);
-      const dist = Math.min(
-        Math.hypot(v.spec.position[0] - this.k9Pos.x, v.spec.position[2] - this.k9Pos.z),
-        Math.hypot(ax - this.k9Pos.x, az - this.k9Pos.z) + 0.75
-      );
+      const ap = this.nearestAccess(idx, body.x, body.z);
+      const dist = Math.hypot(ap.x - body.x, ap.z - body.z);
       if (v.confirmed || v.dismissed) {
         this.k9ActiveVictim = null;
         this.k9State = 'searching';
         this.k9Command = 'search';
-      } else if (dist < 1.75) {
+      } else if (this.k9PinpointTimer > 0 || (dist < 0.5 && Math.abs(ap.y - body.y) < 0.4)) {
         // Pinpoints nose-down at the opening before it commits
-        noseHigh = 0;
-        heading = Math.atan2(v.spec.position[0] - this.k9Pos.x, v.spec.position[2] - this.k9Pos.z);
+        still();
+        posture.noseHigh = 0;
+        posture.gesture = 'poke';
+        posture.low = 0.5;
+        posture.tail = 0.9;
+        heading = Math.atan2(v.spec.position[0] - body.x, v.spec.position[2] - body.z) + Math.sin(this.k9PinpointTimer * 3.1) * 0.22;
+        turnRate = 2.6;
         this.k9PinpointTimer += dt;
-        if (this.k9PinpointTimer > 1.15) {
+        if (this.k9PinpointTimer > this.k9PinpointNeed) {
+          this.k9PinpointTimer = 0;
+          this.k9PinpointNeed = 0.9 + Math.random() * 1.5;
+          this.k9AlertT = 1.5;
+          this.k9AlertSpot = null;
           if (v.spec.isLive) {
             this.k9State = 'alerting';
             this.k9BarkTimer = 0.1;
@@ -1601,11 +1658,11 @@ export class SARGameEngine {
           }
         }
       } else {
-        const m = this.brain.track(brainIn, this.scentField, this.scentSources, ax, az);
+        const m = this.brain.track(brainIn, this.scentField, this.scentSources, ap.x, ap.z, ap.y);
         heading = m.heading;
-        speedGoal = m.hold ? 0 : trot * m.speed;
-        noseHigh = m.noseHigh;
-        turnRate = 6;
+        speedGoal = m.speed;
+        turnRate = m.turn;
+        accel = m.accel;
         if (scent.victim && scent.victim !== v && scent.strength > 0.45) this.k9ActiveVictim = scent.victim;
         if (this.brain.lostFor > 9) {
           // The scent is gone: back to covering ground
@@ -1615,39 +1672,32 @@ export class SARGameEngine {
         }
       }
     } else if (this.k9State === 'searching' || this.k9State === 'fan_searching') {
-      if (scent.victim && scent.strength > (this.k9State === 'fan_searching' ? 0.15 : 0.17)) {
+      if (!body.leap && scent.victim && scent.strength > (this.k9State === 'fan_searching' ? 0.15 : 0.17)) {
         beginTracking();
       } else {
         const m = this.brain.search(brainIn);
         heading = m.heading;
-        speedGoal = m.hold ? 0 : trot * m.speed * (this.k9State === 'fan_searching' ? 1.08 : 1);
-        noseHigh = m.noseHigh;
-        turnRate = 4.2;
+        speedGoal = m.speed;
+        turnRate = m.turn;
+        accel = m.accel;
       }
     }
-    this.k9NoseHigh = THREE.MathUtils.damp(this.k9NoseHigh, noseHigh, 5, dt);
+    // Broken ground: the head comes down to the level of the back and the eyes go to the next foothold
+    const broken = THREE.MathUtils.clamp((1 - this.k9Footing) * 2.4, 0, 1);
+    noseHigh = posture.noseHigh;
+    if (this.k9Speed > 0.15 && this.k9State !== 'heel') noseHigh = THREE.MathUtils.lerp(noseHigh, Math.min(noseHigh, 0.32), broken);
+    if (posture.glance && !look) look = atHandler();
+    this.k9NoseHigh = THREE.MathUtils.damp(this.k9NoseHigh, noseHigh, 4.5, dt);
     this.k9.setNoseHigh(this.k9NoseHigh);
     this.k9.setLookTarget(look);
+    this.k9.setPosture(posture);
 
-    // Moves the way a dog does: turns into its heading, slows for tight turns, no sideways sliding
-    const yawErr = Math.atan2(Math.sin(heading - this.k9Yaw), Math.cos(heading - this.k9Yaw));
-    this.k9Yaw += THREE.MathUtils.clamp(yawErr * 7, -turnRate, turnRate) * dt;
-    const turnSlow = 1 - 0.72 * Math.min(1, Math.abs(yawErr) / 1.7);
-    const goal = speedGoal * turnSlow;
-    const accel = goal > this.k9Speed ? 5.5 : 8.5;
-    this.k9Speed += THREE.MathUtils.clamp(goal - this.k9Speed, -accel * dt, accel * dt);
-    if (this.k9Speed > 0.02) {
-      this.k9Pos.x += Math.sin(this.k9Yaw) * this.k9Speed * dt;
-      this.k9Pos.z += Math.cos(this.k9Yaw) * this.k9Speed * dt;
-      this.resolveCollisions(this.k9Pos, 0.4, true);
-      // Never walks through the handler
-      const px = this.k9Pos.x - this.playerPos.x, pz = this.k9Pos.z - this.playerPos.z;
-      const pd = Math.hypot(px, pz);
-      if (pd < 0.75 && pd > 1e-3) {
-        this.k9Pos.x = this.playerPos.x + (px / pd) * 0.75;
-        this.k9Pos.z = this.playerPos.z + (pz / pd) * 0.75;
-      }
-    }
+    body.move(dt, heading, speedGoal, turnRate, accel);
+    body.yieldTo(dt);
+    this.k9.setTurn(speedGoal > 0.2 ? Math.atan2(Math.sin(heading - body.yaw), Math.cos(heading - body.yaw)) : 0);
+    this.k9.setHeadroom(Math.min(field.headroom(body.x, body.z, body.y), field.headroom(body.x + Math.sin(body.yaw) * 0.4, body.z + Math.cos(body.yaw) * 0.4, body.y)));
+    this.k9.setLeap(body.leap ? body.leap.t : null, body.leap ? body.leap.y1 - body.leap.y0 : 0);
+    this.syncK9();
 
     // Track whether K9 is inside an inaccessible collapsed void chamber
     let insideVoid = false;
@@ -1670,10 +1720,11 @@ export class SARGameEngine {
       this.k9BarkBurstTimer = Math.max(0, this.k9BarkBurstTimer - dt);
     }
 
-    // Ground clamp & animate K9
-    this.placeK9OnGround(this.k9Pos.x, this.k9Pos.z);
+    const by = this.body.y;
     this.k9.setEnvironment({
-      groundHeightAt: this.world.groundHeightAt,
+      groundHeightAt: (x, z) => THREE.MathUtils.clamp(field.floor(x, z, by), by - 0.34, by + 0.34),
+      roofAt: (x, z) => field.roof(x, z, by),
+      solidAt: (x, y, z) => field.solid(x, z, y - 0.01, y + 0.01),
       wetness: weather.precipitation === 'rain' ? 1 : 0,
       windX, windZ,
     });
@@ -1793,7 +1844,8 @@ export class SARGameEngine {
     );
     this.camera.lookAt(focusX, focusY - 0.1, focusZ);
     this.k9.setLookTarget(null);
-    this.k9.setEnvironment({ groundHeightAt: this.world?.groundHeightAt });
+    this.k9.setPosture(null);
+    this.k9.setEnvironment({ groundHeightAt: (x, z) => this.world?.solids.floor(x, z, this.k9Pos.y) ?? 0 });
     this.k9.updateAnimation(dt, 0, 'heel', 18, 0.2, this.elapsedTotal);
   }
 

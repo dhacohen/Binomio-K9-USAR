@@ -207,6 +207,7 @@ export interface WorkArea {
   /** Ground a dog can stand on inside the area, and how much of it has been covered. */
   cells: Array<{ x: number; z: number; y: number; done: boolean }>;
   covered: number;
+  surveyed: boolean;
 }
 
 export interface AreaView {
@@ -219,6 +220,30 @@ export interface AreaView {
   result: 'none' | 'found' | 'clear';
   category: TriageCategory;
   extraction: ExtractionState;
+}
+
+/** The handler's map: same areas, marks and reports as command's log, plus where the pair has actually been. */
+export interface SectorMap {
+  areas: Array<AreaView & {
+    covered: number;
+    /** Painted by the handler, reported or not. */
+    painted: 'none' | 'found' | 'clear';
+    /** Seen from the air: way in and hazard are then drawn. */
+    access: number | null;
+    hazard: string | null;
+  }>;
+  current: string | null;
+  cells: Array<[number, number]>;
+  handlerTrail: Array<[number, number]>;
+  dogTrail: Array<[number, number]>;
+  handler: { x: number; z: number; yawDeg: number };
+  dog: [number, number];
+  crew: [number, number] | null;
+  drone: [number, number] | null;
+  photo: string | null;
+  base: [number, number];
+  windToDeg: number;
+  radius: number;
 }
 
 export interface CommandLine { tone: 'body' | 'order' | 'risk' | 'care'; label: string; text: string }

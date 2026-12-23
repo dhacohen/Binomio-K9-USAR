@@ -256,6 +256,36 @@ export class SARAudioEngine {
     }
   }
 
+  private droneTone: { gain: GainNode; stop: () => void; osc: OscillatorNode[] } | null = null;
+
+  /** Rotor hum. level 0 turns it off; effort bends the pitch. */
+  public setDrone(level: number, effort = 0): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (level <= 0 || this.muted) {
+      if (this.droneTone) { this.droneTone.stop(); this.droneTone = null; }
+      return;
+    }
+    if (!this.droneTone) {
+      const gain = this.ctx.createGain(), lp = this.ctx.createBiquadFilter();
+      gain.gain.value = 0;
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      lp.connect(gain).connect(this.masterGain);
+      const osc = [181, 187, 193, 366].map((f) => {
+        const o = this.ctx!.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f;
+        o.connect(lp);
+        o.start();
+        return o;
+      });
+      this.droneTone = { gain, osc, stop: () => { for (const o of osc) o.stop(); gain.disconnect(); } };
+    }
+    const now = this.ctx.currentTime;
+    this.droneTone.gain.gain.setTargetAtTime(level * 0.05, now, 0.15);
+    this.droneTone.osc.forEach((o, i) => o.frequency.setTargetAtTime([181, 187, 193, 366][i] * (1 + effort * 0.12), now, 0.2));
+  }
+
   /** Two side-release buckles, one after the other. */
   public playBuckle(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;

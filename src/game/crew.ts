@@ -62,12 +62,32 @@ export class CrewFigure {
     const weigh = (src: THREE.BufferGeometry): THREE.BufferGeometry => {
       const g = src.clone(), p = g.attributes.position, idx = new Uint16Array(p.count * 4), w = new Float32Array(p.count * 4);
       const id = (n: string) => names.indexOf(n);
+      // Loose pieces first: a glove beside the thigh must follow the arm whole, and the trousers never
+      const parent = new Int32Array(p.count).map((_, i) => i), index = g.index;
+      const find = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+      const at = (i: number) => (index ? index.getX(i) : i);
+      if (!index) {
+        const seen = new Map<string, number>();
+        for (let i = 0; i < p.count; i++) {
+          const key = `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`, o = seen.get(key);
+          if (o === undefined) seen.set(key, i); else parent[find(i)] = find(o);
+        }
+      }
+      for (let i = 0, n = index ? index.count : p.count; i < n; i += 3) { parent[find(at(i + 1))] = find(at(i)); parent[find(at(i + 2))] = find(at(i)); }
+      const lo = new Float32Array(p.count).fill(9), hi = new Float32Array(p.count).fill(-9), near = new Float32Array(p.count).fill(9);
+      for (let i = 0; i < p.count; i++) {
+        const c = find(i), y = p.getY(i);
+        lo[c] = Math.min(lo[c], y);
+        hi[c] = Math.max(hi[c], y);
+        near[c] = Math.min(near[c], Math.abs(p.getX(i)));
+      }
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = x < 0 ? 'L' : 'R', ax = Math.abs(x);
         const list: Array<[string, number]> = [];
         const da = Math.min(armAxis[0](ax, y, z), armAxis[1](ax, y, z));
         // Sleeve and glove hang clear of the trunk; they only blend at the shoulder
-        const arm = y < 1.0 ? (da < 0.085 && ax > 0.2 ? 1 : 0) : smoothstep(ax - 0.15 - Math.max(0, 1.36 - y) * 0.04, 0, 0.055) * (da < 0.11 ? 1 : 0);
+        const c = find(i), glove = near[c] > 0.17 && lo[c] < 0.8 && lo[c] > 0.5 && hi[c] < 1.02, trousers = hi[c] < 1.2 && !glove;
+        const arm = glove ? 1 : trousers ? 0 : y < 1.0 ? (da < 0.085 && ax > 0.19 ? 1 : 0) : smoothstep(ax - 0.15 - Math.max(0, 1.36 - y) * 0.04, 0, 0.055) * (da < 0.11 ? 1 : 0);
         if (arm > 0) {
           const f = smoothstep(1.2 - y, 0, 0.11);
           list.push([`arm${k}`, arm * (1 - f)], [`fore${k}`, arm * f]);
@@ -134,7 +154,7 @@ export class CrewFigure {
   public get pos(): THREE.Vector3 { return this.group.position; }
 
   /** speed: ground speed in m/s; act: what the hands and knees are doing. */
-  public animate(dt: number, speed: number, act: 'stand' | 'carry' | 'kneel' | 'work' | 'duck', time: number): void {
+  public animate(dt: number, speed: number, act: 'stand' | 'carry' | 'kneel' | 'work' | 'duck' | 'pilot', time: number): void {
     const t = { ...STAND, thigh: [...STAND.thigh], knee: [...STAND.knee], arm: [...STAND.arm], elbow: [...STAND.elbow] } as Pose;
     const p = this.now;
     if (speed > 0.08) {
@@ -162,6 +182,9 @@ export class CrewFigure {
       t.arm = [0.75 + w * Math.sin(q) * 0.24, 0.82 - w * Math.sin(q) * 0.24];
       t.elbow = [0.5 - w * Math.sin(q) * 0.26, 0.45 + w * Math.sin(q) * 0.26];
       t.look = 0.25;
+    } else if (act === 'pilot') {
+      // Both hands on the controller, eyes going from the screen to the sky
+      t.arm = [0.12, 0.12]; t.elbow = [1.38, 1.38]; t.look = 0.18 - 0.42 * Math.max(0, Math.sin(time * 0.6 + this.seed));
     } else if (act === 'duck') {
       t.drop = THIGH - 0.02;
       t.thigh = [1.42, 0.06]; t.knee = [1.5, 1.5];
@@ -191,6 +214,7 @@ export class CrewFigure {
       b[`foot${s}`].rotation.x = clamp(p.thigh[i] - p.knee[i], -0.5, 0.7);
       b[`arm${s}`].rotation.x = -p.arm[i] - p.lean * 0.6;
       b[`arm${s}`].rotation.z = act === 'duck' ? (i ? -0.25 : 0.25) : 0;
+      b[`fore${s}`].rotation.z = act === 'pilot' ? (i ? -0.34 : 0.34) : 0;
       b[`fore${s}`].rotation.x = -p.elbow[i];
     });
     // The kneeling shin rests on the ground, toes back

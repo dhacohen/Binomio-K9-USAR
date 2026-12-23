@@ -1,4 +1,4 @@
-import type { CommandPanel, ExtractionState } from './ops';
+import type { CommandPanel, ExtractionState, SectorMap } from './ops';
 
 export type Language = 'es' | 'en';
 
@@ -28,7 +28,7 @@ export type GamePhase = 'briefing' | 'playing' | 'paused' | 'debrief';
 
 export type K9Command = 'search' | 'fan_search' | 'direct' | 'recall' | 'stay' | 'bark' | 'confirm' | 'hydrate';
 
-export type CameraViewMode = 'handler' | 'k9_cam';
+export type CameraViewMode = 'handler' | 'k9_cam' | 'drone';
 
 export type K9BehaviorState =
   | 'heel'
@@ -185,6 +185,8 @@ export interface HudSnapshot {
   /** Orders, reports and replies from incident command; the game waits for the handler while one is up. */
   panel: CommandPanel | null;
   area: { code: string; name: string; covered: number; result: 'none' | 'found' | 'clear'; distanceM: number; relBearingDeg: number; inside: boolean } | null;
+  map: SectorMap | null;
+  drone: { flying: boolean; returning: boolean; battery: number; packs: number; heightM: number; tiles: number } | null;
   areasWorked: number;
   areasTotal: number;
   reportPending: boolean;

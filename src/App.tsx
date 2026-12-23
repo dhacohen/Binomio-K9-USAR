@@ -8,6 +8,7 @@ import { BriefingOverlay } from './components/BriefingOverlay';
 import { DebriefOverlay } from './components/DebriefOverlay';
 import { CommandPanel } from './components/CommandPanel';
 import { MissionHUD } from './components/MissionHUD';
+import { SectorMapView } from './components/SectorMapView';
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
 import { SARGameEngine } from './game/engine';
 import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
@@ -225,7 +226,14 @@ export default function App() {
           onToggleCrouch={() => engineRef.current?.toggleCrouch()}
           onContextAction={() => engineRef.current?.triggerContextAction()}
           onRadio={() => engineRef.current?.openRadio()}
+          onMap={() => engineRef.current?.toggleMap()}
+          onDrone={() => engineRef.current?.toggleDrone()}
+          onClimb={(v) => engineRef.current?.setClimb(v)}
         />
+      )}
+
+      {phase === 'playing' && hud?.map && !hud.panel && (
+        <SectorMapView language={language} map={hud.map} radio={hud.radioMessage} onClose={() => engineRef.current?.toggleMap()} />
       )}
 
       {phase === 'playing' && hud?.panel && (

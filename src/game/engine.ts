@@ -11,7 +11,8 @@ import { K9QualityOptions, K9UnitModel } from './k9Model';
 import { ScentField, ScentSource } from './scent';
 import { createDustPlumeTexture, drawVictimMark, drawWorksiteBox } from './textures';
 import { ExtractionCrew } from './crew';
-import { areaLines, AreaView, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
+import { SurveyDrone } from './drone';
+import { areaLines, AreaView, SectorMap, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
 import { AreaBoards } from './areaBoards';
 import {
   BreedId,
@@ -259,6 +260,10 @@ export class SARGameEngine {
   private boards: AreaBoards | null = null;
   private asked: Record<string, boolean> = {};
   private coverTimer = 0;
+  private drone: SurveyDrone | null = null;
+  private mapOpen = false;
+  private climb = 0;
+  private trails: { handler: Array<[number, number]>; dog: Array<[number, number]> } = { handler: [], dog: [] };
   private repliesNext: 'area' | 'stay' | 'final' = 'stay';
   private completionSent = false;
   private trainingSteps = {
@@ -455,15 +460,13 @@ export class SARGameEngine {
     if (this.phase !== 'playing') return;
     const sens = 0.0022;
     if (this.pointerLocked) {
-      this.playerYaw -= e.movementX * sens;
-      this.playerPitch = THREE.MathUtils.clamp(this.playerPitch - e.movementY * sens, -1.15, 1.15);
+      this.look(e.movementX * sens, e.movementY * sens);
     } else if (this.draggingLook) {
       const dx = e.clientX - this.lastMouseX;
       const dy = e.clientY - this.lastMouseY;
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
-      this.playerYaw -= dx * sens * 1.45;
-      this.playerPitch = THREE.MathUtils.clamp(this.playerPitch - dy * sens * 1.45, -1.15, 1.15);
+      this.look(dx * sens * 1.45, dy * sens * 1.45);
     }
   };
 
@@ -485,9 +488,20 @@ export class SARGameEngine {
       if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyO') this.confirmPanel();
       return;
     }
+    if (this.mapOpen) {
+      if (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); this.toggleMap(); }
+      return;
+    }
     switch (e.code) {
       case 'KeyO':
         this.openRadio();
+        break;
+      case 'Tab':
+        e.preventDefault();
+        this.toggleMap();
+        break;
+      case 'KeyJ':
+        this.toggleDrone();
         break;
       case 'Digit1':
         this.issueCommand('search');
@@ -522,6 +536,7 @@ export class SARGameEngine {
         if (this.cameraMode === 'k9_cam') this.toggleK9CamIr();
         break;
       case 'KeyC':
+        if (this.cameraMode === 'drone') break;
         this.crouching = !this.crouching;
         break;
       case 'KeyF':
@@ -694,7 +709,7 @@ export class SARGameEngine {
         if (k >= 0) { const p = f.point(k); cells.push({ x: p.x, z: p.z, y: p.y, done: false }); }
       }
       this.areas.push({
-        orders: o, code: `A-${i + 1}`, node, x, z, r, state: i === 0 ? 'assigned' : 'pending', result: 'none', reported: false, secondPass: false, extraction: 'none', cells, covered: 0,
+        orders: o, code: `A-${i + 1}`, node, x, z, r, state: i === 0 ? 'assigned' : 'pending', result: 'none', reported: false, secondPass: false, extraction: 'none', cells, covered: 0, surveyed: false,
       });
     });
   }
@@ -725,9 +740,20 @@ export class SARGameEngine {
     home ??= new THREE.Vector3(zone.position[0] + c * 2.6, this.playerPos.y, zone.position[2] - s * 2.6);
     this.crew = new ExtractionCrew(f, home, zone.yaw + Math.PI, npcs, this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.62 : 1);
     this.scene.add(this.crew.root);
+    // The drone waits on the ground on the other side of the handler
+    const dx = zone.position[0] * 2 - home.x, dz = zone.position[2] * 2 - home.z;
+    const spot = f.nearest(dx, dz, this.playerPos.y, 4), at = spot >= 0 ? f.point(spot) : { x: dx, y: this.playerPos.y, z: dz };
+    const by = f.nearest(at.x + 1, at.z + 0.6, at.y, 2.5), pl = by >= 0 ? f.point(by) : { x: at.x + 1, y: at.y, z: at.z + 0.6 };
+    this.drone = new SurveyDrone(new THREE.Vector3(at.x, at.y, at.z), new THREE.Vector3(pl.x, pl.y, pl.z), this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.62 : 1, scenario.playRadius + 1, this.isHandheld);
+    this.scene.add(this.drone.root, this.drone.crew);
+    this.trails = { handler: [], dog: [] };
+    this.mapOpen = false;
   }
 
   private clearField(): void {
+    this.leaveDrone();
+    this.audio.setDrone(0);
+    if (this.drone) { this.scene.remove(this.drone.root, this.drone.crew); this.drone.dispose(); this.drone = null; }
     if (this.crew) { this.scene.remove(this.crew.root); this.crew.dispose(); this.crew = null; }
     if (this.boards) { this.scene.remove(this.boards.root); this.boards.dispose(); this.boards = null; }
   }
@@ -764,11 +790,107 @@ export class SARGameEngine {
 
   private showPanel(p: CommandPanel): void {
     this.panel = p;
+    this.mapOpen = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     for (const k of Object.keys(this.keys)) this.keys[k] = false;
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
     this.emitHud();
+  }
+
+  public toggleMap(): void {
+    if (this.phase !== 'playing' || this.panel) return;
+    this.mapOpen = !this.mapOpen;
+    if (this.mapOpen) {
+      this.touchMoveX = this.touchMoveY = 0;
+      for (const k of Object.keys(this.keys)) this.keys[k] = false;
+      if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  private mapData(): SectorMap {
+    const sc = SCENARIOS[this.scenarioId];
+    const zone = getDeploymentZones(sc).find((z) => z.id === this.deploymentZoneId) ?? getDeploymentZones(sc)[0];
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    return {
+      areas: this.views().map((v, i) => {
+        const a = this.areas[i], mk = this.world!.victimNodes[a.node].spec.markingOffset;
+        return { ...v, covered: a.covered, painted: a.result, access: a.surveyed ? THREE.MathUtils.radToDeg(Math.atan2(mk[0] - a.x, -(mk[2] - a.z))) : null, hazard: a.surveyed ? a.orders.hazard[this.language] : null };
+      }),
+      current: this.area?.code ?? null,
+      cells: this.areas.flatMap((a) => a.cells.filter((c) => c.done).map((c): [number, number] => [r1(c.x), r1(c.z)])),
+      handlerTrail: this.trails.handler, dogTrail: this.trails.dog,
+      handler: { x: r1(this.playerPos.x), z: r1(this.playerPos.z), yawDeg: Math.round(normalizeDeg(-THREE.MathUtils.radToDeg(this.playerYaw))) },
+      dog: [r1(this.k9Pos.x), r1(this.k9Pos.z)],
+      crew: this.crew && this.crew.stage !== 'idle' ? [r1(this.crew.people[0].pos.x), r1(this.crew.people[0].pos.z)] : null,
+      drone: this.drone?.flying ? [r1(this.drone.pos.x), r1(this.drone.pos.z)] : null,
+      photo: this.drone?.photoUrl() ?? null,
+      base: [zone.position[0], zone.position[2]], windToDeg: Math.round(normalizeDeg(this.windFromDeg + 180)), radius: sc.playRadius + 1,
+    };
+  }
+
+  private updateTrails(): void {
+    const add = (t: Array<[number, number]>, p: THREE.Vector3) => {
+      const l = t[t.length - 1];
+      if (l && Math.hypot(l[0] - p.x, l[1] - p.z) < 1.1) return;
+      t.push([Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]);
+      // Long missions keep the whole route, coarser in its oldest half
+      if (t.length > 1400) for (let i = 1; i < 500; i++) t.splice(i, 1);
+    };
+    add(this.trails.handler, this.playerPos);
+    if (this.k9 && !this.k9.wearsHarness) add(this.trails.dog, this.k9Pos);
+  }
+
+  /** Asks the pilot for the drone, or gives its camera back. */
+  public toggleDrone(): void {
+    if (this.phase !== 'playing' || this.panel || !this.drone || this.send) return;
+    const txt = UI_TEXT[this.language], d = this.drone;
+    if (this.cameraMode === 'drone') { d.recall(); this.leaveDrone(); this.emitHud(); return; }
+    if (d.flying) {
+      if (d.returning) { this.showRadio(txt.msgDroneBusy, 'neutral', 3); return; }
+    } else {
+      const p = WEATHERS[this.weatherId].precipitation;
+      if (p === 'rain' || p === 'snow') { this.showRadio(txt.msgDroneRain, 'warning', 3.4); this.emitHud(); return; }
+      if (d.packs <= 0) { this.showRadio(txt.msgDroneEmpty, 'warning', 3.4); this.emitHud(); return; }
+      d.launch(this.playerYaw);
+    }
+    if (this.cameraMode === 'k9_cam') this.toggleCameraMode();
+    this.cameraMode = 'drone';
+    this.audio.playRadioConfirm(true);
+    this.showRadio(txt.msgDroneUp, 'neutral', 3.6);
+    this.emitHud();
+  }
+
+  public setClimb(v: number): void { this.climb = v; }
+
+  private leaveDrone(): void {
+    if (this.cameraMode === 'drone') this.cameraMode = 'handler';
+    this.climb = 0;
+    this.handlerRig.headlamp.intensity = this.headlampOn ? 46 : 0;
+  }
+
+  private updateDrone(dt: number): void {
+    const d = this.drone;
+    if (!d) return;
+    d.animateCrew(dt, this.elapsedTotal, this.playerPos);
+    if (!d.flying) return;
+    const own = this.cameraMode === 'drone' && !this.mapOpen;
+    const k = this.keys, ax = (a: string, b: string, c: string, e: string) => (k[a] || k[b] ? 1 : 0) - (k[c] || k[e] ? 1 : 0);
+    const fwd = own ? ax('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown') || this.touchMoveY : 0, side = own ? ax('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft') || this.touchMoveX : 0;
+    const climb = own ? (k['Space'] ? 1 : k['KeyC'] ? -1 : this.climb) : 0;
+    const [wx, wz] = this.windVector();
+    d.update(dt, side, fwd, climb, wx, wz, this.world!.groundHeightAt(d.pos.x, d.pos.z), this.elapsedTotal);
+    const near = this.cameraMode === 'drone' ? 0.55 : 1 / (1 + (d.pos.distanceTo(this.camera.position) / 9) ** 2);
+    this.audio.setDrone(d.flying ? near : 0, Math.hypot(fwd, side));
+    if (d.survey(this.renderer, this.scene, [this.k9?.root, this.crew?.root, this.handlerRig.group, this.precip.group, this.directRing, this.chalkPoints, this.world!.backdrop.mesh])) {
+      for (const a of this.areas) if (!a.surveyed && d.hasSeen(a.x, a.z)) {
+        a.surveyed = true;
+        this.showRadio(UI_TEXT[this.language].msgDroneArea.replace('{c}', a.code).replace('{h}', a.orders.hazard[this.language]), 'warning', 4.4);
+      }
+    }
+    if (d.returning && this.cameraMode === 'drone') this.leaveDrone();
+    if (!d.flying) { this.audio.setDrone(0); this.showRadio(UI_TEXT[this.language].msgDroneHome, 'success', 3.4); }
   }
 
   /** Orders from the incident commander: situation, assignment, risk, signals. Can be read again at any time. */
@@ -1107,8 +1229,19 @@ export class SARGameEngine {
   public rotateLookBy(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
     const sens = 0.0046;
-    this.playerYaw -= dx * sens;
-    this.playerPitch = THREE.MathUtils.clamp(this.playerPitch - dy * sens, -1.15, 1.15);
+    this.look(dx * sens, dy * sens);
+  }
+
+  /** Turns the handler's head, or the drone and its camera while the pilot is showing it. */
+  private look(dx: number, dy: number): void {
+    if (this.mapOpen) return;
+    if (this.cameraMode === 'drone' && this.drone) {
+      this.drone.yaw -= dx;
+      this.drone.pitch = THREE.MathUtils.clamp(this.drone.pitch - dy, -1.5, 0.05);
+      return;
+    }
+    this.playerYaw -= dx;
+    this.playerPitch = THREE.MathUtils.clamp(this.playerPitch - dy, -1.15, 1.15);
   }
 
   public toggleCrouch(): void {
@@ -1119,6 +1252,7 @@ export class SARGameEngine {
 
   public triggerContextAction(): void {
     this.audio.unlock();
+    if (this.cameraMode === 'drone' || this.mapOpen) return;
     if (this.contextualPrompt?.action === 'mark') {
       this.tryMarkNearbyVoid();
     } else if (this.contextualPrompt?.action === 'report') {
@@ -1130,6 +1264,7 @@ export class SARGameEngine {
 
   public toggleCameraMode(): void {
     if (this.phase !== 'playing' || !this.k9) return;
+    if (this.cameraMode === 'drone') { this.toggleDrone(); return; }
     this.cameraMode = this.cameraMode === 'handler' ? 'k9_cam' : 'handler';
     const isK9 = this.cameraMode === 'k9_cam';
     if (isK9) this.trainingSteps.k9Cam = true;
@@ -1682,7 +1817,7 @@ export class SARGameEngine {
       this.envBakes.shift();
       this.sky.bakeEnvironment(this.scene);
     }
-    const eye = this.phase === 'playing' && this.cameraMode === 'k9_cam' ? this.k9Camera : this.camera;
+    const eye = this.phase === 'playing' && this.cameraMode !== 'handler' ? this.k9Camera : this.camera;
     this.precip.update(
       dt, this.elapsedTotal, eye.position, w.precipitation, wvx, wvz, this.skyLight,
       this.renderer.domElement.height
@@ -1829,8 +1964,9 @@ export class SARGameEngine {
   private updatePlayer(dt: number): void {
     const kbForward = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
     const kbStrafe = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
-    const forward = this.panel ? 0 : kbForward !== 0 ? kbForward : this.touchMoveY;
-    const strafe = this.panel ? 0 : kbStrafe !== 0 ? kbStrafe : this.touchMoveX;
+    const hold = this.panel || this.mapOpen || this.cameraMode === 'drone';
+    const forward = hold ? 0 : kbForward !== 0 ? kbForward : this.touchMoveY;
+    const strafe = hold ? 0 : kbStrafe !== 0 ? kbStrafe : this.touchMoveX;
     const sprinting =
       (Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']) || this.touchSprinting) && !this.crouching;
 
@@ -1940,7 +2076,7 @@ export class SARGameEngine {
     let look: THREE.Vector3 | null = null;
     let posture = this.brain.posture;
     this.k9ReactTimer = Math.max(0, this.k9ReactTimer - dt);
-    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? [])]);
+    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : [])]);
     // Sent into its work area the dog ranges over that area, not around the handler's boots
     const cur = this.area;
     const onArea = cur && cur.state === 'assigned' && cur.result === 'none' && Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z) < cur.r + 5 ? cur : null;
@@ -2425,6 +2561,11 @@ export class SARGameEngine {
       dynamicWeather: this.dynamicWeather,
       insaragPhase,
       panel: this.panel,
+      map: this.mapOpen ? this.mapData() : null,
+      drone: this.drone && {
+        flying: this.drone.flying, returning: this.drone.returning, battery: Math.round(this.drone.battery * 100), packs: this.drone.packs,
+        heightM: Math.round(this.drone.pos.y - this.world.groundHeightAt(this.drone.pos.x, this.drone.pos.z)), tiles: this.drone.seen.filter(Boolean).length,
+      },
       area: cur && {
         code: cur.code, name: cur.orders.name[this.language], covered: Math.round(cur.covered * 100), result: cur.result,
         distanceM: Math.round(Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z)),
@@ -2540,6 +2681,8 @@ export class SARGameEngine {
       this.updateSend(dt);
       this.updateCoverage(dt);
       this.updateCrew(dt);
+      this.updateTrails();
+      this.updateDrone(dt);
       this.updateAftershocks(dt);
       this.updateContextualPrompt();
       this.handlerRig.update(dt, this.moveSpeed, this.crouching, this.elapsedTotal, true);
@@ -2580,10 +2723,11 @@ export class SARGameEngine {
     // Keep shadow map centered around action
     const inPlay = this.phase === 'playing' || this.phase === 'paused';
     const ahead = inPlay ? this.shadowHalf * 0.5 : 0;
+    const air = this.cameraMode === 'drone' ? this.drone : null, focus = air ? air.pos : this.playerPos, focusYaw = air ? air.yaw : this.playerYaw;
     _vecB.set(
-      (inPlay ? this.playerPos.x : 0) - Math.sin(this.playerYaw) * ahead,
+      (inPlay ? focus.x : 0) - Math.sin(focusYaw) * ahead,
       0,
-      (inPlay ? this.playerPos.z : 6) - Math.cos(this.playerYaw) * ahead
+      (inPlay ? focus.z : 6) - Math.cos(focusYaw) * ahead
     );
     // Snap to whole shadow texels so edges do not crawl while walking
     const texel = (this.shadowHalf * 2) / this.sunLight.shadow.mapSize.x;
@@ -2630,6 +2774,38 @@ export class SARGameEngine {
       this.renderer.render(this.scene, this.k9Camera);
       this.k9.root.visible = true;
       this.renderer.toneMappingExposure = base;
+    } else if (this.phase === 'playing' && this.cameraMode === 'drone' && this.drone) {
+      const d = this.drone, cam = this.k9Camera;
+      cam.position.copy(d.pos);
+      cam.position.y -= 0.1;
+      cam.quaternion.setFromEuler(_euler.set(d.pitch, d.yaw, 0, 'YXZ'));
+      d.root.visible = false;
+      d.showHandler(this.playerPos, this.playerYaw);
+      this.handlerRig.group.visible = false;
+      // Its own spotlight at night: the lamp the handler wears is lent to the picture
+      const lamp = this.handlerRig.headlamp, night = WEATHERS[this.weatherId].nightMode;
+      if (night) {
+        cam.updateMatrixWorld();
+        lamp.intensity = 2600;
+        lamp.distance = 60;
+        lamp.position.copy(this.camera.worldToLocal(_vecA.copy(cam.position)));
+        this.handlerRig.headlampTarget.position.copy(this.camera.worldToLocal(_vecA.set(0, 0, -20).applyMatrix4(cam.matrixWorld)));
+      }
+      // Looking down goes through far less haze than looking across it, and the camera exposes for the ground
+      const fog = this.scene.fog as THREE.FogExp2, thick = fog.density, base = this.renderer.toneMappingExposure;
+      fog.density = thick * 0.5;
+      this.renderer.toneMappingExposure = base * 1.35;
+      this.renderer.render(this.scene, cam);
+      fog.density = thick;
+      this.renderer.toneMappingExposure = base;
+      if (night) {
+        lamp.intensity = this.headlampOn ? 46 : 0;
+        lamp.distance = 42;
+        lamp.position.set(0.06, 0.1, -0.1);
+        this.handlerRig.headlampTarget.position.set(0, -0.1, -12);
+      }
+      d.root.visible = true;
+      d.hideHandler();
     } else {
       this.renderer.render(this.scene, this.camera);
     }

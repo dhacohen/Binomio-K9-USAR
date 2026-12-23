@@ -10,6 +10,8 @@ import {
   Eye,
   Flashlight,
   Hand,
+  Drone,
+  MapIcon,
   Navigation,
   Pause,
   Radar,
@@ -47,6 +49,9 @@ interface MissionHUDProps {
   onToggleCrouch: () => void;
   onContextAction: () => void;
   onRadio: () => void;
+  onMap: () => void;
+  onDrone: () => void;
+  onClimb: (v: number) => void;
 }
 
 function formatTime(sec: number): string {
@@ -82,9 +87,13 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
   onToggleCrouch,
   onContextAction,
   onRadio,
+  onMap,
+  onDrone,
+  onClimb,
 }) => {
   const txt = UI_TEXT[language];
   const isK9Cam = hud.cameraMode === 'k9_cam';
+  const isDrone = hud.cameraMode === 'drone';
   const [touchMode, setTouchMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return (
@@ -172,6 +181,21 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
         </div>
       )}
 
+      {/* What the pilot's screen shows */}
+      {isDrone && hud.drone && (
+        <div className="pointer-events-none fixed inset-0 ring-inset ring-2 ring-sky-300/40">
+          <div className="fixed top-[132px] sm:top-16 left-1/2 flex w-max max-w-[92vw] -translate-x-1/2 flex-col items-center gap-0.5 rounded border border-white/20 bg-[#0b0f13]/85 px-3 py-1.5 text-center text-xs text-white">
+            <span className="flex items-center gap-2.5 tabular-nums">
+              <Drone className="h-4 w-4 text-sky-300" />
+              <strong>{txt.droneTitle}</strong>
+              <span>{hud.drone.heightM} m</span>
+              <span className={hud.drone.battery < 25 ? 'font-bold text-red-300' : ''}>{hud.drone.battery}%</span>
+            </span>
+            <span className="text-[11px] text-stone-300">{txt.droneLimit}</span>
+          </div>
+        </div>
+      )}
+
       {/* Top Bar: Minimal Mission Readout + Compass/Wind + Pause/Mute */}
       <div className="flex items-start justify-between gap-4 p-3.5 md:p-4">
         {/* Top-Left INSARAG Mission Counter */}
@@ -230,6 +254,14 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
               </span>
             </button>
           )}
+          <div className="mt-0.5 flex gap-1.5">
+            <button type="button" onClick={onMap} className="flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded border border-white/20 bg-[#171d24] px-2 text-[12px] font-semibold text-stone-100 hover:border-white/45">
+              <MapIcon className="h-4 w-4 text-[#fb923c]" />{txt.utilMap}<span className="hidden font-mono text-[10px] opacity-70 sm:inline">Tab</span>
+            </button>
+            <button type="button" onClick={onDrone} className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-semibold ${isDrone ? 'border-sky-300 bg-sky-700/80 text-white' : 'border-white/20 bg-[#171d24] text-stone-100 hover:border-white/45'}`}>
+              <Drone className="h-4 w-4 text-sky-300" />{isDrone ? txt.droneReturn : txt.utilDrone}<span className="hidden font-mono text-[10px] opacity-70 sm:inline">J</span>
+            </button>
+          </div>
           {hud.extraction.filter((x) => x.state !== 'done').map((x) => (
             <div key={x.code} className="text-[11px] text-emerald-300">{x.code}: {txt.extraction[x.state]}</div>
           ))}
@@ -373,14 +405,14 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
       )}
 
       {/* Subtle Handler Center Crosshair */}
-      {!isK9Cam && (
+      {!isK9Cam && !isDrone && (
         <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
           <div className="h-1.5 w-1.5 rounded-full bg-white/80" />
         </div>
       )}
 
       {/* Contextual Interact Prompt */}
-      {hud.contextualPrompt && (
+      {hud.contextualPrompt && !isDrone && (
         <div className="fixed top-[56%] left-1/2 -translate-x-1/2 flex items-center gap-2 rounded border border-[#e85d04]/70 bg-[#0d1116]/90 px-3 py-1.5 text-xs text-white whitespace-nowrap">
           <span className="rounded bg-[#e85d04] px-1.5 py-0.5 font-mono text-[11px] font-bold">
             {hud.contextualPrompt.key}
@@ -437,6 +469,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
           onMarkVoid={onMarkVoid}
           onIcsSupport={onIcsSupport}
           onCycleWeather={onCycleWeather}
+          onClimb={onClimb}
         />
       ) : (
         /* Collapsible Unified Bottom Tactical Dock (Desktop) */

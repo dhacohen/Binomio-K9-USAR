@@ -1467,6 +1467,20 @@ export const UI_TEXT: Record<
     reportPrompt: string;
     markClearPrompt: string;
     utilOrders: string;
+    utilMap: string;
+    utilDrone: string;
+    mapTitle: string;
+    mapClose: string;
+    mapLegend: Record<string, string>;
+    droneTitle: string;
+    droneReturn: string;
+    droneLimit: string;
+    msgDroneUp: string;
+    msgDroneRain: string;
+    msgDroneEmpty: string;
+    msgDroneBusy: string;
+    msgDroneHome: string;
+    msgDroneArea: string;
     utilReport: string;
     areaLabel: string;
     areasLabel: string;
@@ -1524,7 +1538,7 @@ export const UI_TEXT: Record<
     changeSetup: 'Cambiar configuración',
     pausedTitle: 'Misión en pausa',
     clickToLook: 'Clic para capturar vista · o arrastra para girar',
-    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · T Vista del perro · M Marcar · O Comando · H Ocultar',
+    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · T Vista del perro · M Marcar · O Comando · Tab Mapa · J Dron · H Ocultar',
     statScent: 'Olfato',
     statSpeed: 'Velocidad',
     statStamina: 'Resistencia',
@@ -1606,6 +1620,20 @@ export const UI_TEXT: Record<
     reportPrompt: 'Reportar a comando',
     markClearPrompt: 'Pintar área sin personas',
     utilOrders: 'Órdenes',
+    utilMap: 'Mapa',
+    utilDrone: 'Dron',
+    mapTitle: 'Mapa del sector',
+    mapClose: 'Volver a la búsqueda',
+    mapLegend: { handler: 'Usted', dog: 'Perro', trail: 'Recorrido', cells: 'Revisado por el perro', found: 'Persona localizada', clear: 'Sin personas', pending: 'Por buscar', unreported: 'Falta reportar', way: 'Acceso visto por el dron' },
+    droneTitle: 'Dron del equipo',
+    droneReturn: 'Regresar',
+    droneLimit: 'Ve desde arriba. No ve bajo las losas: eso lo hace el perro.',
+    msgDroneUp: 'Comando autoriza el vuelo. El piloto le muestra la cámara.',
+    msgDroneRain: 'Con esta lluvia o nieve el dron no despega.',
+    msgDroneEmpty: 'No quedan baterías para el dron.',
+    msgDroneBusy: 'El dron ya viene de regreso.',
+    msgDroneHome: 'Dron en tierra. Las fotos ya están en el mapa.',
+    msgDroneArea: '{c} vista desde el aire. Riesgo: {h}',
     utilReport: 'Reportar',
     areaLabel: 'Área',
     areasLabel: 'Áreas',
@@ -1662,7 +1690,7 @@ export const UI_TEXT: Record<
     changeSetup: 'Change loadout',
     pausedTitle: 'Mission paused',
     clickToLook: 'Click to lock view · or drag mouse to look',
-    controlsSummary: 'WASD move · Shift jog · C crouch · 1 Advance · 2 Direct · Q Fan · B Bark · T Dog view · M Mark · O Command · H Hide',
+    controlsSummary: 'WASD move · Shift jog · C crouch · 1 Advance · 2 Direct · Q Fan · B Bark · T Dog view · M Mark · O Command · Tab Map · J Drone · H Hide',
     statScent: 'Scent',
     statSpeed: 'Speed',
     statStamina: 'Stamina',
@@ -1744,6 +1772,20 @@ export const UI_TEXT: Record<
     reportPrompt: 'Report to command',
     markClearPrompt: 'Paint area: nobody here',
     utilOrders: 'Orders',
+    utilMap: 'Map',
+    utilDrone: 'Drone',
+    mapTitle: 'Sector map',
+    mapClose: 'Back to the search',
+    mapLegend: { handler: 'You', dog: 'Dog', trail: 'Path walked', cells: 'Checked by the dog', found: 'Person located', clear: 'Nobody here', pending: 'To be searched', unreported: 'Not reported yet', way: 'Way in seen by the drone' },
+    droneTitle: 'Team drone',
+    droneReturn: 'Return',
+    droneLimit: 'It sees from above. It cannot see under slabs: that is the dog\'s job.',
+    msgDroneUp: 'Command clears the flight. The pilot shows you the camera.',
+    msgDroneRain: 'The drone does not take off in this rain or snow.',
+    msgDroneEmpty: 'No drone batteries left.',
+    msgDroneBusy: 'The drone is already on its way back.',
+    msgDroneHome: 'Drone on the ground. Its photos are on the map.',
+    msgDroneArea: '{c} seen from the air. Risk: {h}',
     utilReport: 'Report',
     areaLabel: 'Area',
     areasLabel: 'Areas',

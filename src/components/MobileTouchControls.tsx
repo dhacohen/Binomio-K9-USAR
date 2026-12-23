@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
   CloudRain,
   Compass,
@@ -34,6 +36,7 @@ interface MobileTouchControlsProps {
   onMarkVoid: () => void;
   onIcsSupport: () => void;
   onCycleWeather: () => void;
+  onClimb: (v: number) => void;
 }
 
 const STICK_RADIUS = 44;
@@ -54,9 +57,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onMarkVoid,
   onIcsSupport,
   onCycleWeather,
+  onClimb,
 }) => {
   const txt = UI_TEXT[language];
   const isK9Cam = hud.cameraMode === 'k9_cam';
+  const isDrone = hud.cameraMode === 'drone';
 
   // Left Analog Virtual Joystick state (independent pointerId!)
   const stickPointerId = useRef<number | null>(null);
@@ -283,7 +288,25 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       </div>
 
       {/* Right-thumb ergonomic vertical action cluster */}
-      <div className="pointer-events-auto fixed right-4 bottom-[86px] flex flex-col items-end gap-2.5">
+      {isDrone && (
+        <div className="pointer-events-auto fixed right-4 bottom-[86px] flex flex-col gap-3">
+          {([[1, language === 'es' ? 'Subir' : 'Climb', ArrowUp], [-1, language === 'es' ? 'Bajar' : 'Descend', ArrowDown]] as const).map(([v, name, Icon]) => (
+            <button
+              key={v}
+              type="button"
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onClimb(v); }}
+              onPointerUp={() => onClimb(0)}
+              onPointerCancel={() => onClimb(0)}
+              onContextMenu={(e) => e.preventDefault()}
+              className="flex h-16 w-16 touch-none flex-col items-center justify-center rounded-full border-2 border-sky-300/70 bg-[#0c1015]/75 text-[10px] font-bold text-sky-100 active:bg-sky-700/70"
+            >
+              <Icon className="h-5 w-5" />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={`pointer-events-auto fixed right-4 bottom-[86px] flex-col items-end gap-2.5 ${isDrone ? 'hidden' : 'flex'}`}>
         {hud.contextualPrompt && (
           <button
             type="button"

@@ -294,7 +294,7 @@ export class Litter {
 }
 
 export interface Job { area: number; x: number; z: number; ax: number; az: number; onFreed: () => void }
-export type CrewStage = 'idle' | 'in' | 'work' | 'out' | 'handover';
+export type CrewStage = 'idle' | 'in' | 'work' | 'out' | 'handover' | 'home';
 
 const GAP = 2.64; // between the two bearers, so hands meet the poles
 const WORK_S = 17;
@@ -303,6 +303,11 @@ export class ExtractionCrew {
   public readonly root = new THREE.Group();
   public stage: CrewStage = 'idle';
   public job: Job | null = null;
+  /** Back of the ambulance when it is waiting: patients go in there. */
+  public dock: { x: number; z: number; inX: number; inZ: number } | null = null;
+  private into: { x: number; z: number; inX: number; inZ: number } | null = null;
+  /** The litter is on board. */
+  public onLoaded: (() => void) | null = null;
   public readonly people: CrewFigure[] = [];
   private readonly litters: Litter[] = [];
   private litter: Litter;
@@ -507,6 +512,13 @@ export class ExtractionCrew {
       this.stage = 'in';
       return;
     }
+    if (this.stage === 'home') {
+      // Back to the staging area, where the next litter waits
+      const L0 = this.people[0].pos, near = blocker !== null && Math.hypot(blocker.x - L0.x, blocker.z - L0.z) < 1.05;
+      this.follow(dt, 1.3, [0, 1, 2], 'stand', time, near);
+      if (this.s >= this.len[this.len.length - 1]) { this.stage = 'idle'; this.t = 0; }
+      return;
+    }
     const lead = this.stage === 'out' ? 1 : 0;
     const L = this.people[lead].pos;
     const ahead = blocker !== null && Math.hypot(blocker.x - L.x, blocker.z - L.z) < 1.05;
@@ -558,7 +570,8 @@ export class ExtractionCrew {
       if (this.t > WORK_S) {
         // Out the same way: the rear bearer now leads
         const back = [...this.path].reverse();
-        const end = this.at(-1.6 - (this.litters.length - 1) * 0.95, 1.4);
+        this.into = this.dock;
+        const end = this.dock ?? this.at(-1.6 - (this.litters.length - 1) * 0.95, 1.4);
         const tail = this.route(back[back.length - 1].clone(), end.x, end.z);
         if (tail) back.push(...tail.slice(1));
         this.setPath(back);
@@ -576,9 +589,23 @@ export class ExtractionCrew {
       g.position.y = damp(g.position.y, this.field.floor(g.position.x, g.position.z, g.position.y, 0.3) + 0.13, 5, dt);
       _q.setFromEuler(_e.set(0, Math.atan2(2 * (g.quaternion.w * g.quaternion.y + g.quaternion.x * g.quaternion.z), 1 - 2 * (g.quaternion.y ** 2 + g.quaternion.x ** 2)), 0, 'YXZ'));
       g.quaternion.slerp(_q, Math.min(1, dt * 5));
-      for (const [i, p] of this.people.entries()) p.animate(dt, 0, this.t < 1.2 ? 'kneel' : i === 2 && this.t < 4.5 ? 'work' : 'stand', time);
+      const van = this.into;
+      if (van && this.litter.group.visible) {
+        // Lifted onto the floor of the ambulance and pushed in
+        const k = clamp((this.t - 1) / 2.6, 0, 1), y0 = this.field.floor(van.x, van.z, g.position.y, 1);
+        g.position.y = damp(g.position.y, y0 + (k > 0 ? 0.78 : 0.13), 5, dt);
+        if (k > 0.25) { g.position.x = damp(g.position.x, van.inX, 2.6, dt); g.position.z = damp(g.position.z, van.inZ, 2.6, dt); }
+        if (k >= 1) { g.visible = false; this.onLoaded?.(); }
+      }
+      for (const [i, p] of this.people.entries()) p.animate(dt, 0, van ? 'stand' : this.t < 1.2 ? 'kneel' : i === 2 && this.t < 4.5 ? 'work' : 'stand', time);
       if (this.t > 4.5) {
-        this.stage = 'idle';
+        this.stage = 'home';
+        this.t = 0;
+        this.s = 0;
+        this.walked = 0;
+        this.into = null;
+        const r = this.route(this.people[0].pos.clone(), this.at(0.5, -0.7).x, this.at(0.5, -0.7).z);
+        if (r) this.setPath(r); else this.stage = 'idle';
         this.job = null;
         this.litter = this.newLitter();
         this.litter.group.position.copy(this.at(-1.0, -0.4)).add(new THREE.Vector3(0, 0.13, 0));

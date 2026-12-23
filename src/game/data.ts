@@ -1447,6 +1447,8 @@ export const UI_TEXT: Record<
     msgHydrate: string;
     msgMarked: string;
     msgConfirmed: string;
+    msgHush: string;
+    msgHushHeard: string;
     msgFalseAlert: string;
     msgDismissed: string;
     msgWindCheck: string;
@@ -1626,6 +1628,8 @@ export const UI_TEXT: Record<
     msgBark: 'Orden de ladrido enviada. Escuche el eco dentro del hueco.',
     msgHydrate: 'Hidratación administrada. Baja el estrés térmico.',
     msgMarked: 'V de víctima pintada en el acceso. Reporte a comando.',
+    msgHush: 'Comando pide silencio. Todos se detienen a escuchar.',
+    msgHushHeard: 'Se oyen golpes bajo las losas. Hay respuesta.',
     msgConfirmed: 'Sobreviviente confirmado y perro premiado. Pinte la V de víctima.',
     msgFalseAlert: 'Falsa alarma registrada. Verifique persistencia del ladrido.',
     msgDismissed: 'Foco de olor residual descartado correctamente.',
@@ -1806,6 +1810,8 @@ export const UI_TEXT: Record<
     msgBark: 'Bark command sent. Listen for echo inside the void.',
     msgHydrate: 'Water administered. Thermal stress decreasing.',
     msgMarked: 'Victim V painted at the access. Report to command.',
+    msgHush: 'Command calls for silence. Everyone stops to listen.',
+    msgHushHeard: 'Tapping under the slabs. Someone is answering.',
     msgConfirmed: 'Live survivor confirmed and dog rewarded. Paint the victim V.',
     msgFalseAlert: 'False alert logged. Verify sustained bark before calling.',
     msgDismissed: 'Residual false scent pocket properly cleared.',

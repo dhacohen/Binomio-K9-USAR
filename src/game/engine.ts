@@ -17,6 +17,7 @@ import { ChaseCamera } from './chase';
 import { CommandPost, Gesture, Shot } from './commandPost';
 import { areaLines, AreaView, BriefView, PhoneTab, PhoneView, SectorMap, SPOKEN, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
 import { INTERVIEW, LESSONS, LessonId, LevelHud, levelSpec, LevelSpec, SearchResult, StagePlan, stageOrders, stageSituation } from './levels';
+import { RADIO, SceneActivity } from './activity';
 import { AreaBoards } from './areaBoards';
 import {
   BreedId,
@@ -295,6 +296,12 @@ export class SARGameEngine {
   private panel: CommandPanel | null = null;
   private crew: ExtractionCrew | null = null;
   private boards: AreaBoards | null = null;
+  private activity: SceneActivity | null = null;
+  /** One long blast: everybody stops and listens. Seconds left. */
+  private hush = 0;
+  private hushed = false;
+  private chatter = 26;
+  private chatterN = 0;
   private asked: Record<string, boolean> = {};
   private coverTimer = 0;
   private drone: SurveyDrone | null = null;
@@ -835,6 +842,18 @@ export class SARGameEngine {
     const by = f.nearest(at.x + 1, at.z + 0.6, at.y, 2.5), pl = by >= 0 ? f.point(by) : { x: at.x + 1, y: at.y, z: at.z + 0.6 };
     this.drone = new SurveyDrone(new THREE.Vector3(at.x, at.y, at.z), new THREE.Vector3(pl.x, pl.y, pl.z), this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.62 : 1, scenario.playRadius + 1, this.isHandheld);
     this.scene.add(this.drone.root, this.drone.crew);
+    const crew = this.crew;
+    this.activity = new SceneActivity({
+      field: f, world: this.world.group, ground: this.world.groundHeightAt, areas: this.areas, base: [zone.position[0], zone.position[2]],
+      posts: [...npcs, [pl.x, pl.z], [home.x, home.z], [zone.position[0], zone.position[2]]], route: (from, x, z) => crew.route(from, x, z), radius: scenario.playRadius, detail: this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.55 : 0.85,
+      skins: [0xd9a581, 0xc08a63, 0xa06a47, 0x7d5136, 0xe0b594], practice: Boolean(scenario.isTraining),
+    });
+    this.scene.add(this.activity.root);
+    crew.onLoaded = () => this.activity?.release();
+    this.hush = 0;
+    this.hushed = false;
+    this.chatter = 26;
+    this.chatterN = Math.floor(Math.random() * RADIO.es.length);
     this.body3 = new HandlerBody(this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.7 : 1);
     this.scene.add(this.body3.root);
     this.body3.place(this.playerPos, this.playerYaw + Math.PI, this.groundAt);
@@ -850,6 +869,8 @@ export class SARGameEngine {
     this.audio.voice.stop();
     if (this.post) { this.scene.remove(this.post.root); this.post.dispose(); this.post = null; }
     if (this.body3) { this.scene.remove(this.body3.root); this.body3.dispose(); this.body3 = null; }
+    this.audio.setEngine(0, 0);
+    if (this.activity) { this.scene.remove(this.activity.root); this.activity.dispose(); this.activity = null; }
     if (this.crew) { this.scene.remove(this.crew.root); this.crew.dispose(); this.crew = null; }
     if (this.boards) { this.scene.remove(this.boards.root); this.boards.dispose(); this.boards = null; }
   }
@@ -1463,7 +1484,9 @@ export class SARGameEngine {
 
   private updateCrew(dt: number): void {
     if (!this.crew) return;
+    this.crew.dock = this.activity?.dock ?? null;
     this.crew.update(dt, this.elapsedTotal, this.aftershockActive, this.playerPos);
+    this.updateActivity(dt);
     const job = this.crew.job;
     this.areas.forEach((a, i) => {
       if (a.extraction === 'none' || a.extraction === 'done') return;
@@ -1474,6 +1497,32 @@ export class SARGameEngine {
         if (!this.panel) this.showRadio(UI_TEXT[this.language].msgExtracted.replace('{c}', a.code), 'success', 4);
       }
     });
+  }
+
+  /** The rest of the operation: other people, the ambulance, the radio, and the silence after a find. */
+  private updateActivity(dt: number): void {
+    const act = this.activity;
+    if (!act || !this.crew) return;
+    if (this.hush > 0) {
+      const was = this.hush;
+      this.hush -= dt;
+      if (was > 7.5 && this.hush <= 7.5) this.showRadio(UI_TEXT[this.language].msgHush, 'neutral', 3.6);
+      for (const at of [6, 5.3, 4.6]) if (was > at && this.hush <= at) this.audio.playVictimTap(4);
+      if (was > 3.6 && this.hush <= 3.6) this.showRadio(UI_TEXT[this.language].msgHushHeard, 'success', 3.4);
+      if (this.hush <= 0) this.audio.playHorn('resume');
+    }
+    act.update(dt, this.elapsedTotal, { hush: this.hush > 0, freeze: this.aftershockActive, player: this.playerPos, dog: this.k9Pos, crew: this.crew.bodies(), weather: WEATHERS[this.weatherId], wind: this.windVector() });
+    if (this.crew.stage === 'work') act.call();
+    const e = act.engineAt(this.playerPos);
+    this.audio.setEngine(e.level, e.effort);
+    // Other people's radio traffic, only when nothing else needs the ear
+    const st = this.k9State, busy = this.panel || this.brief || this.phone || this.radioMsg || this.hush > 0 || this.aftershockActive || this.send || (this.lvl?.spec.holdSec ?? 0) > 0 || st === 'alerting' || st === 'false_interest' || st === 'scent_tracking' || st === 'rewarded';
+    if (!busy) this.chatter -= dt;
+    if (this.chatter <= 0 && !busy) {
+      this.chatter = 38 + Math.random() * 26;
+      this.showRadio(RADIO[this.language][this.chatterN++ % RADIO.es.length], 'neutral', 4.2);
+      this.audio.playRadioConfirm(true);
+    }
   }
 
   /** Air velocity (m/s) in world axes; the compass gives where the wind comes FROM. */
@@ -1514,6 +1563,7 @@ export class SARGameEngine {
     this.sky.bakeEnvironment(this.scene);
     this.envBakes = [];
     this.headlampOn = w.nightMode;
+    this.setFloodlights(id);
     this.handlerRig.setHeadlamp(this.headlampOn);
   }
 
@@ -1596,7 +1646,14 @@ export class SARGameEngine {
     this.emitHud();
   }
 
+  /** The tower is run up when there is no daylight to work by. */
+  private setFloodlights(id: WeatherId): void {
+    const k = WEATHERS[id].nightMode ? 110 : id === 'clear_dust' ? 8 : 30;
+    this.world?.group.traverse((o) => { if (o.name === 'floodlight') { const l = o as THREE.PointLight; l.intensity = k; l.distance = k > 100 ? 32 : 22; } });
+  }
+
   public setWeather(id: WeatherId): void {
+    this.setFloodlights(id);
     this.weatherId = id;
     this.envBakes = [0.8, 2, 4.5].map((t) => this.elapsedTotal + t);
     if (WEATHERS[id].nightMode && !this.headlampOn) {
@@ -2006,6 +2063,8 @@ export class SARGameEngine {
         this.k9Bond = Math.min(100, this.k9Bond + 6);
         this.audio.playRadioConfirm(true);
         this.showRadio(txt.msgConfirmed, 'success', 4.0);
+        // The first find stops the whole site for a moment, to listen
+        if (!this.hushed && !this.aftershockActive && this.activity) { this.hushed = true; this.hush = 11; this.audio.playHorn('quiet'); }
         // The find is paid at the source with the dog's toy, then it returns to the handler
         if (this.k9Command !== 'stay') {
           this.k9State = 'rewarded';
@@ -2340,7 +2399,7 @@ export class SARGameEngine {
       if (r > maxR) { p.x *= maxR / r; p.z *= maxR / r; }
     }
     // Nor through the people and gear of the command post
-    for (const [x, z, q] of [...(this.post?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.22]] : [])]) {
+    for (const [x, z, q] of [...(this.post?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.22]] : []), ...(this.activity?.bodies() ?? [])]) {
       const d = Math.hypot(p.x - x, p.z - z), min = q + 0.2;
       if (d < min && d > 1e-3) { p.x = x + ((p.x - x) / d) * min; p.z = z + ((p.z - z) / d) * min; }
     }
@@ -2634,7 +2693,7 @@ export class SARGameEngine {
     const dogSide = Math.sign((this.k9Pos.x - px) * -c + (this.k9Pos.z - pz) * n) || 1;
     this.chase.update(dt, {
       pos: this.playerPos, eye: this.crouching ? 1.15 : 1.62, yaw: this.playerYaw, pitch: this.playerPitch, dog: this.k9Pos, field: this.world.solids,
-      bodies: [...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...this.world.usarNpcs.map((q): [number, number, number] => [q.group.position.x, q.group.position.z, 0.24]), ...(this.post?.posts ?? [])],
+      bodies: [...(this.crew?.bodies() ?? []), ...(this.activity?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...this.world.usarNpcs.map((q): [number, number, number] => [q.group.position.x, q.group.position.z, 0.24]), ...(this.post?.posts ?? [])],
       close: this.closeUp, dogSide, aspect: this.camera.aspect,
     });
   }
@@ -2800,7 +2859,7 @@ export class SARGameEngine {
     let look: THREE.Vector3 | null = null;
     let posture = this.brain.posture;
     this.k9ReactTimer = Math.max(0, this.k9ReactTimer - dt);
-    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...(this.post?.posts ?? [])]);
+    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.activity?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...(this.post?.posts ?? [])]);
     // Sent into its work area the dog ranges over that area, not around the handler's boots
     const cur = this.area;
     const onArea = cur && cur.state === 'assigned' && cur.result === 'none' && Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z) < cur.r + 5 ? cur : null;

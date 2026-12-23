@@ -290,6 +290,28 @@ export class SARAudioEngine {
     this.droneTone.osc.forEach((o, i) => o.frequency.setTargetAtTime([181, 187, 193, 366][i] * (1 + effort * 0.12), now, 0.2));
   }
 
+  private motor: { gain: GainNode; osc: OscillatorNode[]; stop: () => void } | null = null;
+  /** Diesel at a distance. */
+  public setEngine(level: number, effort: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (level < 0.02 || this.muted) {
+      if (this.motor) { this.motor.stop(); this.motor = null; }
+      return;
+    }
+    if (!this.motor) {
+      const gain = this.ctx.createGain(), lp = this.ctx.createBiquadFilter();
+      gain.gain.value = 0;
+      lp.type = 'lowpass';
+      lp.frequency.value = 260;
+      lp.connect(gain).connect(this.masterGain);
+      const osc = [41, 62, 83].map((f) => { const o = this.ctx!.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); return o; });
+      this.motor = { gain, osc, stop: () => { for (const o of osc) o.stop(); gain.disconnect(); } };
+    }
+    const now = this.ctx.currentTime;
+    this.motor.gain.gain.setTargetAtTime(level * 0.16, now, 0.2);
+    this.motor.osc.forEach((o, i) => o.frequency.setTargetAtTime([41, 62, 83][i] * (1 + effort * 0.9), now, 0.25));
+  }
+
   /** Two side-release buckles, one after the other. */
   public playBuckle(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;

@@ -1,5 +1,7 @@
 import { OPS } from './ops';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   getDeploymentZones,
   PANORAMA_BY_ARCHETYPE,
@@ -16,7 +18,9 @@ import {
 import { applyWorldSurface, createNaturalSurface } from './surfaces';
 import { batchStatic, buildBoulderGeometry, buildCityBlocks, buildDebris, buildGrass, buildHeapGeometry, buildTrees, RubbleHeap, TreePlacement } from './scenery';
 import { buildBackdrop, BackdropHandle } from './backdrop';
+import { buildCommandShelter, buildLightTower } from './shelter';
 import { SolidField } from './solids';
+import { seat, Vehicle } from './vehicles';
 import { ScenarioSpec, UsarTeamLevel, VictimSpec } from './types';
 import { buildSurvivor, buildUsarTeamNpc, UsarNpcHandle } from './usarTeam';
 
@@ -619,43 +623,7 @@ export function buildDisasterWorld(
     const gy = groundHeightAt(tx, tz);
     tg.position.set(tx, gy, tz);
     tg.rotation.y = rotY;
-    const poleGeo = new THREE.CylinderGeometry(0.045, 0.045, 2.75, 8);
-    const roofGeo = new THREE.ConeGeometry(4.1, 1.35, 4);
-    roofGeo.rotateY(Math.PI / 4);
-    const canopyGeo = new THREE.BoxGeometry(5.5, 0.24, 3.6);
-    const backWallGeo = new THREE.PlaneGeometry(5.5, 2.55);
-    const poleOffsets: Array<[number, number]> = [
-      [-2.6, -1.65],
-      [2.6, -1.65],
-      [-2.6, 1.65],
-      [2.6, 1.65],
-    ];
-    poleOffsets.forEach(([px, pz]) => {
-      const p = new THREE.Mesh(poleGeo, rustMat);
-      p.position.set(px, 1.37, pz);
-      p.castShadow = true;
-      tg.add(p);
-    });
-    const canopy = new THREE.Mesh(canopyGeo, tarpMat);
-    canopy.position.y = 2.72;
-    canopy.castShadow = true;
-    const roof = new THREE.Mesh(roofGeo, tarpMat);
-    roof.scale.set(0.95, 0.85, 0.65);
-    roof.position.y = 3.25;
-    roof.castShadow = true;
-    const back = new THREE.Mesh(backWallGeo, tarpMat);
-    back.position.set(0, 1.4, -1.66);
-
-    // Orange rescue stripe banner
-    const bannerGeo = new THREE.BoxGeometry(5.52, 0.22, 0.06);
-    const banner = new THREE.Mesh(bannerGeo, coneOrangeMat);
-    banner.position.set(0, 2.66, 1.82);
-
-    // Field command table + rugged laptop + radio antenna
-    const tableGeo = new THREE.BoxGeometry(2.5, 0.78, 0.92);
-    const table = new THREE.Mesh(tableGeo, woodMat);
-    table.position.set(-0.6, 0.39, -0.7);
-    table.castShadow = true;
+    const shelter = buildCommandShelter(tarpMat, disposables, quality.density < 0.8 ? 0.7 : 1);
 
     const lapBaseGeo = new THREE.BoxGeometry(0.42, 0.03, 0.3);
     const lapScreenGeo = new THREE.BoxGeometry(0.42, 0.28, 0.02);
@@ -666,9 +634,9 @@ export function buildDisasterWorld(
       emissiveIntensity: 0.75,
     });
     const lapBase = new THREE.Mesh(lapBaseGeo, lapMat);
-    lapBase.position.set(-0.8, 0.8, -0.68);
+    lapBase.position.set(-0.8, 0.785, -0.68);
     const lapScreen = new THREE.Mesh(lapScreenGeo, screenMat);
-    lapScreen.position.set(-0.8, 0.93, -0.82);
+    lapScreen.position.set(-0.8, 0.92, -0.82);
     lapScreen.rotation.x = -0.2;
 
     const whipGeo = new THREE.CylinderGeometry(0.012, 0.018, 2.6, 6);
@@ -700,16 +668,10 @@ export function buildDisasterWorld(
     case2.rotation.y = -0.15;
     case2.castShadow = true;
 
-    tg.add(canopy, roof, back, banner, table, lapBase, lapScreen, whip, icsBoard, case1, case2);
+    tg.add(shelter, lapBase, lapScreen, whip, icsBoard, case1, case2);
     group.add(tg);
     colliders.push({ minX: tx - 2.6, maxX: tx + 2.6, minZ: tz - 1.7, maxZ: tz + 1.7 });
     disposables.push(
-      poleGeo,
-      roofGeo,
-      canopyGeo,
-      backWallGeo,
-      bannerGeo,
-      tableGeo,
       lapBaseGeo,
       lapScreenGeo,
       lapMat,
@@ -726,27 +688,12 @@ export function buildDisasterWorld(
     const addLightTower = (lx: number, lz: number) => {
       const ltg = new THREE.Group();
       ltg.position.set(lx, groundHeightAt(lx, lz), lz);
-      const genGeo = new THREE.BoxGeometry(1.15, 0.72, 0.76);
-      const gen = new THREE.Mesh(genGeo, coneOrangeMat);
-      gen.position.y = 0.42;
-      gen.castShadow = true;
-      const mastGeo = new THREE.CylinderGeometry(0.04, 0.06, 4.6, 8);
-      const mast = new THREE.Mesh(mastGeo, reflectMat);
-      mast.position.y = 2.65;
-      const lampBoxGeo = new THREE.BoxGeometry(0.85, 0.26, 0.22);
-      const lampGlowMat = new THREE.MeshStandardMaterial({
-        color: 0xfefce8,
-        emissive: 0xfde68a,
-        emissiveIntensity: 1.9,
-      });
-      const lamps = new THREE.Mesh(lampBoxGeo, lampGlowMat);
-      lamps.position.set(0, 4.92, 0.14);
-      lamps.rotation.x = 0.35;
+      const tower = buildLightTower(disposables, quality.density < 0.8 ? 0.7 : 1);
       const pLight = new THREE.PointLight(0xfff1d6, 14, 22, 1.5);
-      pLight.position.set(0, 4.85, 0.45);
-      ltg.add(gen, mast, lamps, pLight);
+      pLight.position.copy(tower.lamp);
+      pLight.name = 'floodlight';
+      ltg.add(tower.root, pLight);
       group.add(ltg);
-      disposables.push(genGeo, mastGeo, lampBoxGeo, lampGlowMat);
     };
     addLightTower(tx + 3.4, tz - 0.8);
     if (teamLevel === 'heavy') {
@@ -765,17 +712,6 @@ export function buildDisasterWorld(
       ropeM2.rotation.x = Math.PI / 2;
       ropeM2.position.set(tx - 1.9, groundHeightAt(tx - 1.9, tz + 1.45) + 0.145, tz + 1.45);
       ropeM2.scale.setScalar(0.82);
-
-      // Stokes rescue basket stretcher resting on Pelican cases side
-      const litterGeo = new THREE.BoxGeometry(0.68, 0.18, 2.05);
-      const litterRailGeo = new THREE.BoxGeometry(0.74, 0.06, 2.1);
-      const litter = new THREE.Mesh(litterGeo, coneOrangeMat);
-      litter.position.set(tx + 2.95, groundHeightAt(tx + 2.95, tz + 0.9) + 0.12, tz + 0.9);
-      litter.rotation.y = rotY + 0.18;
-      litter.castShadow = true;
-      const litterRail = new THREE.Mesh(litterRailGeo, reflectMat);
-      litterRail.position.set(tx + 2.95, groundHeightAt(tx + 2.95, tz + 0.9) + 0.23, tz + 0.9);
-      litterRail.rotation.y = rotY + 0.18;
 
       // Medical oxygen cylinder pair
       const cylGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.92, 12);
@@ -810,159 +746,16 @@ export function buildDisasterWorld(
         }
       }
 
-      group.add(ropeM1, ropeM2, litter, litterRail);
-      disposables.push(ropeGeo, litterGeo, litterRailGeo, cylGeo, oxyMat, valveGeo, brassMat, bagGeo, bagMat);
+      group.add(ropeM1, ropeM2);
+      disposables.push(ropeGeo, cylGeo, oxyMat, valveGeo, brassMat, bagGeo, bagMat);
     };
     addBoOProps();
 
-    // Detailed Parked USAR Rescue Response Vehicle (Command Pickup with bullbar, ladder, Stokes & LED lightbar)
     const addUsarTruck = (vx: number, vz: number, vRot: number) => {
-      const vg = new THREE.Group();
-      vg.position.set(vx, groundHeightAt(vx, vz), vz);
-      vg.rotation.y = vRot;
-      const whiteMat = new THREE.MeshPhysicalMaterial({
-        color: 0xe4e9ef,
-        roughness: 0.36,
-        metalness: 0.22,
-        clearcoat: 0.55,
-        clearcoatRoughness: 0.28,
-      });
-      const winMat = new THREE.MeshPhysicalMaterial({
-        color: 0x101822,
-        roughness: 0.12,
-        metalness: 0.85,
-        clearcoat: 0.9,
-      });
-      const tireMat = new THREE.MeshStandardMaterial({ color: 0x151618, roughness: 0.92 });
-      const rimMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.3, metalness: 0.85 });
-      const trimMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.65, metalness: 0.35 });
-      const headLightMat = new THREE.MeshStandardMaterial({
-        color: 0xfefce8,
-        emissive: 0xfff4c2,
-        emissiveIntensity: 1.9,
-      });
-      const tailLightMat = new THREE.MeshStandardMaterial({
-        color: 0xef4444,
-        emissive: 0xdc2626,
-        emissiveIntensity: 1.4,
-      });
-      const barAmberMat = new THREE.MeshStandardMaterial({
-        color: 0xf59e0b,
-        emissive: 0xea580c,
-        emissiveIntensity: 1.8,
-      });
-      const barRedMat = new THREE.MeshStandardMaterial({
-        color: 0xef4444,
-        emissive: 0xdc2626,
-        emissiveIntensity: 1.8,
-      });
-
-      const chassisGeo = new THREE.BoxGeometry(2.08, 0.72, 5.0);
-      const hoodGeo = new THREE.BoxGeometry(1.94, 0.42, 1.38);
-      const cabGeo = new THREE.BoxGeometry(1.92, 0.72, 1.95);
-      const stripeGeo = new THREE.BoxGeometry(2.12, 0.19, 5.02);
-      const boxBedGeo = new THREE.BoxGeometry(1.94, 0.78, 2.02);
-      const windshieldGeo = new THREE.BoxGeometry(1.8, 0.56, 0.08);
-      const sideGlassGeo = new THREE.BoxGeometry(1.96, 0.44, 1.52);
-      const bullbarGeo = new THREE.BoxGeometry(1.75, 0.46, 0.12);
-      const headlightGeo = new THREE.BoxGeometry(0.42, 0.16, 0.08);
-      const fenderGeo = new THREE.BoxGeometry(0.16, 0.24, 0.96);
-      const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 16);
-      wheelGeo.rotateZ(Math.PI / 2);
-      const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.36, 12);
-      rimGeo.rotateZ(Math.PI / 2);
-      const mirrorGeo = new THREE.BoxGeometry(0.22, 0.16, 0.12);
-      const rackRailGeo = new THREE.BoxGeometry(0.06, 0.08, 2.4);
-      const ladderGeo = new THREE.BoxGeometry(0.46, 0.1, 2.9);
-      const barBaseGeo = new THREE.BoxGeometry(1.38, 0.12, 0.28);
-      const barLensGeo = new THREE.BoxGeometry(0.56, 0.12, 0.26);
-
-      const chassis = new THREE.Mesh(chassisGeo, whiteMat);
-      chassis.position.y = 0.76;
-      chassis.castShadow = true;
-      const hood = new THREE.Mesh(hoodGeo, whiteMat);
-      hood.position.set(0, 1.15, 1.72);
-      hood.rotation.x = 0.08;
-      hood.castShadow = true;
-      const stripe = new THREE.Mesh(stripeGeo, coneOrangeMat);
-      stripe.position.y = 0.78;
-      const cab = new THREE.Mesh(cabGeo, whiteMat);
-      cab.position.set(0, 1.48, 0.28);
-      cab.castShadow = true;
-      const windshield = new THREE.Mesh(windshieldGeo, winMat);
-      windshield.position.set(0, 1.52, 1.24);
-      windshield.rotation.x = -0.36;
-      const sideGlass = new THREE.Mesh(sideGlassGeo, winMat);
-      sideGlass.position.set(0, 1.52, 0.24);
-      const bed = new THREE.Mesh(boxBedGeo, coneOrangeMat);
-      bed.position.set(0, 1.44, -1.52);
-      bed.castShadow = true;
-
-      // Bullbar bumper, headlights, taillights, mirrors
-      const bullbar = new THREE.Mesh(bullbarGeo, trimMat);
-      bullbar.position.set(0, 0.88, 2.58);
-      bullbar.castShadow = true;
-      const hlL = new THREE.Mesh(headlightGeo, headLightMat);
-      hlL.position.set(-0.68, 0.96, 2.52);
-      const hlR = new THREE.Mesh(headlightGeo, headLightMat);
-      hlR.position.set(0.68, 0.96, 2.52);
-      const tlL = new THREE.Mesh(headlightGeo, tailLightMat);
-      tlL.position.set(-0.74, 0.98, -2.52);
-      const tlR = new THREE.Mesh(headlightGeo, tailLightMat);
-      tlR.position.set(0.74, 0.98, -2.52);
-      const mirrorL = new THREE.Mesh(mirrorGeo, trimMat);
-      mirrorL.position.set(-1.08, 1.38, 0.92);
-      const mirrorR = new THREE.Mesh(mirrorGeo, trimMat);
-      mirrorR.position.set(1.08, 1.38, 0.92);
-
-      // Dual-tone emergency LED lightbar
-      const barBase = new THREE.Mesh(barBaseGeo, trimMat);
-      barBase.position.set(0, 1.88, 0.42);
-      const barL = new THREE.Mesh(barLensGeo, barAmberMat);
-      barL.position.set(-0.36, 1.93, 0.42);
-      const barR = new THREE.Mesh(barLensGeo, barRedMat);
-      barR.position.set(0.36, 1.93, 0.42);
-
-      // Roof utility rack with extension ladder & whip antenna
-      const rackL = new THREE.Mesh(rackRailGeo, trimMat);
-      rackL.position.set(-0.78, 1.92, -1.2);
-      const rackR = new THREE.Mesh(rackRailGeo, trimMat);
-      rackR.position.set(0.78, 1.92, -1.2);
-      const ladder = new THREE.Mesh(ladderGeo, rimMat);
-      ladder.position.set(-0.36, 1.98, -1.28);
-      const truckWhip = new THREE.Mesh(whipGeo, trimMat);
-      truckWhip.position.set(0.86, 2.55, -2.28);
-
-      vg.add(
-        chassis, hood, stripe, cab, windshield, sideGlass, bed,
-        bullbar, hlL, hlR, tlL, tlR, mirrorL, mirrorR,
-        barBase, barL, barR, rackL, rackR, ladder, truckWhip
-      );
-
-      // Rugged off-road wheels with metallic rims & fender flares
-      [
-        [-1.02, 0.42, 1.56],
-        [1.02, 0.42, 1.56],
-        [-1.02, 0.42, -1.56],
-        [1.02, 0.42, -1.56],
-      ].forEach(([wx, wy, wz]) => {
-        const w = new THREE.Mesh(wheelGeo, tireMat);
-        w.position.set(wx, wy, wz);
-        w.castShadow = true;
-        const rim = new THREE.Mesh(rimGeo, rimMat);
-        rim.position.set(wx, wy, wz);
-        const fend = new THREE.Mesh(fenderGeo, trimMat);
-        fend.position.set(wx > 0 ? 1.02 : -1.02, 0.9, wz);
-        vg.add(w, rim, fend);
-      });
-      group.add(vg);
+      const truck = new Vehicle('pickup', disposables, quality.density < 0.8 ? 0.7 : 1);
+      seat(truck.root, vx, vz, vRot, truck.length, truck.width, groundHeightAt);
+      group.add(truck.root);
       colliders.push({ minX: vx - 1.65, maxX: vx + 1.65, minZ: vz - 2.4, maxZ: vz + 2.4 });
-      disposables.push(
-        whiteMat, winMat, tireMat, rimMat, trimMat, headLightMat, tailLightMat, barAmberMat, barRedMat,
-        chassisGeo, hoodGeo, cabGeo, stripeGeo, boxBedGeo, windshieldGeo, sideGlassGeo,
-        bullbarGeo, headlightGeo, fenderGeo, wheelGeo, rimGeo, mirrorGeo, rackRailGeo,
-        ladderGeo, barBaseGeo, barLensGeo
-      );
     };
     if (arch !== 'training' || teamLevel !== 'light') {
       addUsarTruck(tx - 5.2, tz + 1.2, rotY - 0.18);
@@ -1250,52 +1043,16 @@ export function buildDisasterWorld(
     addJerseyBarrier(2.2, 13.8, -0.28);
 
     // Crushed dust-coated sedan on the street edge
-    const carGroup = new THREE.Group();
-    const gyCar = groundHeightAt(6.2, 11.2);
-    carGroup.position.set(6.2, gyCar, 11.2);
-    carGroup.rotation.y = -0.58;
-    const carBodyMat = new THREE.MeshPhysicalMaterial({
-      color: 0x525b64,
-      roughness: 0.56,
-      metalness: 0.58,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.45,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1a222c, roughness: 0.16, metalness: 0.8 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.92, metalness: 0.05 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.35, metalness: 0.8 });
-    const cBodyGeo = new THREE.BoxGeometry(1.88, 0.66, 4.28);
-    const cTopGeo = new THREE.BoxGeometry(1.58, 0.52, 2.08);
-    const wGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.25, 14);
-    wGeo.rotateZ(Math.PI / 2);
-    const cRimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.27, 10);
-    cRimGeo.rotateZ(Math.PI / 2);
-    const bodyM = new THREE.Mesh(cBodyGeo, carBodyMat);
-    bodyM.position.y = 0.58;
-    bodyM.castShadow = true;
-    const topM = new THREE.Mesh(cTopGeo, glassMat);
-    topM.position.set(0, 1.04, -0.22);
-    topM.rotation.z = -0.14; // Crushed roof
-    const crushSlabGeo = createFracturedSlabGeo(2.4, 0.34, 1.8, 303, 0.14);
+    const wreck = new Vehicle('wreck', disposables, quality.density < 0.8 ? 0.7 : 1);
+    seat(wreck.root, 6.2, 11.2, -0.58, wreck.length, wreck.width, groundHeightAt);
+    const crushSlabGeo = createFracturedSlabGeo(2.1, 0.26, 1.6, 303, 0.14);
     const crushSlab = new THREE.Mesh(crushSlabGeo, rubbleMat);
-    crushSlab.position.set(0.25, 1.44, -0.2);
-    crushSlab.rotation.set(0.1, 0.24, -0.16);
-    crushSlab.castShadow = true;
-    carGroup.add(bodyM, topM, crushSlab);
-    [
-      [-0.92, 0.32, 1.28],
-      [0.92, 0.32, 1.28],
-      [-0.92, 0.32, -1.28],
-      [0.92, 0.32, -1.28],
-    ].forEach(([wx, wy, wz]) => {
-      const w = new THREE.Mesh(wGeo, tireMat);
-      w.position.set(wx, wy, wz);
-      const r = new THREE.Mesh(cRimGeo, rimMat);
-      r.position.set(wx, wy, wz);
-      carGroup.add(w, r);
-    });
-    group.add(carGroup);
-    disposables.push(carBodyMat, glassMat, tireMat, rimMat, cBodyGeo, cTopGeo, wGeo, cRimGeo, crushSlabGeo);
+    crushSlab.position.set(0.12, 1.3, -0.3);
+    crushSlab.rotation.set(0.06, 0.24, -0.15);
+    crushSlab.castShadow = crushSlab.receiveShadow = true;
+    wreck.root.add(crushSlab);
+    group.add(wreck.root);
+    disposables.push(crushSlabGeo);
 
     group.add(buildCityBlocks(17, groundHeightAt, rand, darkSlabMat, disposables));
   } else if (arch === 'rural') {
@@ -1535,14 +1292,32 @@ export function buildDisasterWorld(
     let trapped: THREE.Object3D | null = null, cover: THREE.Object3D | null = null;
     // Subtle survivor clutter prop at false scent pocket (backpack/crate)
     if (!v.isLive) {
-      const propGeo = new THREE.BoxGeometry(0.65, 0.42, 0.55);
-      const propMat = new THREE.MeshStandardMaterial({ color: 0x3b4d5e, roughness: 0.9 });
+      // A rucksack somebody left behind, and the coat under it: they hold a person's scent
+      const parts: THREE.BufferGeometry[] = [];
+      const piece = (g: THREE.BufferGeometry, x: number, y: number, z: number, col: number): void => {
+        const q = g.index ? g.toNonIndexed() : g, c = new THREE.Color(col), n = q.attributes.position.count, a = new Float32Array(n * 3);
+        for (let k = 0; k < n; k++) c.toArray(a, k * 3);
+        q.setAttribute('color', new THREE.BufferAttribute(a, 3));
+        q.translate(x, y, z);
+        parts.push(q);
+      };
+      piece(new RoundedBoxGeometry(0.34, 0.2, 0.5, 4, 0.085), 0, 0.16, 0, 0x475562);
+      piece(new RoundedBoxGeometry(0.27, 0.11, 0.24, 3, 0.05), 0, 0.27, 0.07, 0x3d4954);
+      piece(new RoundedBoxGeometry(0.33, 0.13, 0.15, 3, 0.06), 0, 0.2, -0.25, 0x56646f);
+      piece(new THREE.TorusGeometry(0.045, 0.011, 6, 12).rotateX(Math.PI / 2), 0, 0.23, -0.35, 0x23282c);
+      for (const q of [1, -1]) piece(new THREE.TorusGeometry(0.17, 0.017, 6, 16, Math.PI).rotateY(Math.PI / 2).rotateZ(q * 1.25).scale(1, 1, 1.15), q * 0.16, 0.12, -0.02, 0x2a3035);
+      const coat = new THREE.SphereGeometry(0.46, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), cp = coat.attributes.position;
+      for (let k = 0; k < cp.count; k++) { const x = cp.getX(k), y = cp.getY(k), z = cp.getZ(k), a = Math.atan2(z, x), w = 1 + 0.2 * Math.sin(a * 3 + 1) + 0.09 * Math.sin(a * 7); cp.setXYZ(k, x * w * 1.15, y * 0.16 + Math.sin(x * 19 + z * 9) * 0.012 * (y > 0.02 ? 1 : 0), z * w * 0.9); }
+      piece(coat, 0.12, 0.005, 0.08, 0x6d5a4c);
+      for (const g of parts) g.computeVertexNormals();
+      const propGeo = mergeGeometries(parts)!;
+      const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
       const prop = new THREE.Mesh(propGeo, propMat);
-      prop.position.set(v.position[0], gy + 0.24, v.position[2]);
+      prop.position.set(v.position[0], gy + 0.02, v.position[2]);
       prop.rotation.y = 0.5;
-      prop.castShadow = true;
+      prop.castShadow = prop.receiveShadow = true;
       group.add(prop);
-      disposables.push(propGeo, propMat);
+      disposables.push(propGeo, propMat, ...parts);
     } else {
       const hidden = Boolean(OPS[scenario.id].areas.find((a) => a.spec === v.id)?.hidden);
       // Build an inaccessible low-clearance fractured void chamber with a realistic trapped survivor

@@ -31,6 +31,12 @@ export const HandlerPhone: React.FC<HandlerPhoneProps> = ({ language, phone, hud
           {phone.tab === 'orders' && (
             <div className="flex h-full flex-col gap-3 overflow-y-auto px-4 pb-4 pt-1">
               <h2 className="font-display text-2xl font-bold text-white">{phone.title}</h2>
+              {phone.level && (
+                <div className="rounded-lg border border-sky-400/40 px-3 py-2 text-[15px] leading-snug text-stone-100">
+                  <strong className="text-white">{phone.level.name}</strong>
+                  <p>{phone.level.pass}</p>
+                </div>
+              )}
               <dl className="flex flex-col gap-2.5 text-[15px] leading-snug">
                 {phone.lines.map((l, i) => (
                   <div key={i} className={l.tone === 'order' ? 'rounded-lg bg-[#e85d04]/20 px-3 py-2' : l.tone === 'risk' ? 'rounded-lg bg-red-500/15 px-3 py-2' : ''}>
@@ -53,6 +59,12 @@ export const HandlerPhone: React.FC<HandlerPhoneProps> = ({ language, phone, hud
                   ) : (
                     <p key={q.id} className="text-[15px] leading-snug text-stone-100"><span className="block text-[13px] font-semibold text-sky-300">{q.ask}</span>{q.answer}</p>
                   ))}
+                </div>
+              )}
+              {phone.level && phone.level.rules.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-[13px] font-semibold text-stone-400">{txt.lvRules}</h3>
+                  {phone.level.rules.map((q) => <p key={q.text} className="text-[15px] leading-snug text-stone-100">{q.text}<span className="block text-xs text-sky-200">{txt.lvSource}: {q.source}</span></p>)}
                 </div>
               )}
               {phone.canReplay && (

@@ -16,6 +16,7 @@ import { HandlerBody } from './handlerBody';
 import { ChaseCamera } from './chase';
 import { CommandPost, Gesture, Shot } from './commandPost';
 import { areaLines, AreaView, BriefView, PhoneTab, PhoneView, SectorMap, SPOKEN, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
+import { INTERVIEW, LESSONS, LessonId, LevelHud, levelSpec, LevelSpec, SearchResult, StagePlan, stageOrders, stageSituation } from './levels';
 import { AreaBoards } from './areaBoards';
 import {
   BreedId,
@@ -57,7 +58,26 @@ interface Brief {
   heard: boolean;
   final: boolean;
   back: { pos: THREE.Vector3; yaw: number; dog: [number, number, number] } | null;
+  /** What the choices on screen are about. */
+  ask: 'questions' | 'tactic' | 'found' | 'empty';
 }
+/** The level being played, and what it has seen so far. */
+interface LevelState {
+  plan: StagePlan;
+  spec: LevelSpec;
+  res: SearchResult;
+  seen: Set<LessonId>;
+  lesson: { id: LessonId; t: number } | null;
+  /** Side announced to command, as a direction from the area. */
+  side: [number, number] | null;
+  judged: boolean;
+  drill: 'wind' | 'send' | 'out' | 'recall' | 'back' | 'done';
+  drillT: number;
+  holdT: number;
+  missed: Set<number>;
+  late: boolean;
+}
+const SIDES: Array<[number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 /** Seconds from kneeling: buckles open, harness clear of the dog, harness on the belt. */
 const SEND_OPEN = 1.15, SEND_LIFT = 1.75, SEND_END = 2.2;
 const _colA = new THREE.Color();
@@ -565,6 +585,9 @@ export class SARGameEngine {
       case 'KeyX':
         this.issueCommand('confirm');
         break;
+      case 'KeyZ':
+        this.denyAlert();
+        break;
       case 'Digit6':
         this.issueCommand('hydrate');
         break;
@@ -622,6 +645,11 @@ export class SARGameEngine {
           : { density: 1, terrainSegments: 144 }
     );
     this.scene.add(this.world.group);
+    // Voids that hold nobody in this search
+    if (this.lvl) for (const n of this.world.victimNodes) if (this.lvl.plan.vacant.includes(n.spec.id)) {
+      n.spec = { ...n.spec, isLive: false };
+      if (n.trapped) n.trapped.visible = false;
+    }
     this.resetPositions();
   }
 
@@ -693,7 +721,7 @@ export class SARGameEngine {
     this.brain?.reset();
     if (this.world) {
       this.scentSources = this.world.victimNodes.map((n) => ({
-        x: n.spec.position[0], z: n.spec.position[2], strength: n.spec.isLive ? 1 : 0.5, active: true,
+        x: n.spec.position[0], z: n.spec.position[2], strength: n.spec.isLive ? 1 : this.lvl?.plan.vacant.includes(n.spec.id) ? 0 : 0.5, active: true,
       }));
       this.accessPoints = this.world.victimNodes.map((n) => this.findAccess(n.spec.position[0], n.spec.position[2]));
       // The scent gets out through the gaps and runs along the walls it meets
@@ -711,7 +739,7 @@ export class SARGameEngine {
     this.aftershocksTotal = 0;
     this.aftershocksSafe = 0;
     this.aftershockTimer = 38 + Math.random() * 20;
-    this.supportChargesLeft = USAR_TEAMS[this.teamLevel].supportCharges;
+    this.supportChargesLeft = this.lvl ? 0 : USAR_TEAMS[this.teamLevel].supportCharges;
     this.acousticPingBearingDeg = null;
     this.acousticPingDistM = null;
     this.acousticPingTimer = 0;
@@ -737,7 +765,7 @@ export class SARGameEngine {
     if (!this.world) return;
     const world = this.world, nodes = world.victimNodes, f = world.solids;
     // Confirmed live people first, then possible ones (worksite triage A, B, C)
-    const orders = [...opsFor(SCENARIOS[this.scenarioId]).areas].sort((a, b) => a.category.localeCompare(b.category));
+    const orders = this.lvl ? stageOrders(this.lvl.plan) : [...opsFor(SCENARIOS[this.scenarioId]).areas].sort((a, b) => a.category.localeCompare(b.category));
     const radius = SCENARIOS[this.scenarioId].playRadius - 2;
     orders.forEach((o, i) => {
       const node = nodes.findIndex((n) => n.spec.id === o.spec);
@@ -887,6 +915,7 @@ export class SARGameEngine {
     return {
       tab: this.phone, title: o.title, disclaimer: SCENARIOS[this.scenarioId].isTraining ? null : opsText(this.language).exercise, lines: o.lines, questions: o.questions,
       canReplay: this.k9State === 'heel' && !this.send && !!this.post, map: this.phone === 'map' ? this.mapData() : null,
+      level: this.lvl && { name: this.lvl.spec.name[this.language], pass: this.lvl.spec.pass[this.language], rules: [...this.lvl.seen].map((id) => ({ text: LESSONS[id].text[this.language], source: LESSONS[id].source[this.language] })) },
     };
   }
 
@@ -984,7 +1013,7 @@ export class SARGameEngine {
     return {
       title: t.ordersTitle,
       lines: [
-        { tone: 'body', label: t.situation, text: o.situation[L] },
+        { tone: 'body', label: t.situation, text: this.lvl ? stageSituation(this.lvl.plan, L) : o.situation[L] },
         ...(all ? [{ tone: 'order' as const, label: t.command, text: t.final }] : areaLines(a, L, first ? base : [this.playerPos.x, this.playerPos.z], first, t.assignment)),
         { tone: 'body', label: t.wind, text: `${L === 'es' ? 'Del' : 'From the'} ${bearingWord(-wx, -wz, L)}, ${this.windSpeedMs.toFixed(0)} m/s.` },
         { tone: 'body', label: t.signals, text: t.signalText },
@@ -996,13 +1025,16 @@ export class SARGameEngine {
 
   private questionList(): Array<[string, string]> {
     const t = opsText(this.language);
-    return [['entered', t.askEntered], ['utilities', t.askUtilities], ['where', t.askWhere]];
+    const more = this.lvl?.spec.tactic ? INTERVIEW.map((q): [string, string] => [q.id, q.ask[this.language]]) : [];
+    // Where to go in is for the handler to work out in the levels that ask for a tactic
+    return more.length ? [['entered', t.askEntered], ['utilities', t.askUtilities], ...more] : [['entered', t.askEntered], ['utilities', t.askUtilities], ['where', t.askWhere]];
   }
 
   private answersFor(a: WorkArea): Record<string, string> {
     const L = this.language, o = opsFor(SCENARIOS[this.scenarioId]), mk = this.world!.victimNodes[a.node].spec.markingOffset;
     // The painted panel stands on the open side of each structure
-    return { entered: o.entered[L], utilities: o.utilities[L], where: opsText(L).where(bearingWord(mk[0] - a.x, mk[2] - a.z, L)) };
+    const more = Object.fromEntries(INTERVIEW.map((q) => [q.id, q.answers[(this.lvl?.plan.stage ?? 0) % q.answers.length][L]]));
+    return { ...more, entered: o.entered[L], utilities: o.utilities[L], where: opsText(L).where(bearingWord(mk[0] - a.x, mk[2] - a.z, L)) };
   }
 
   private basePoint(): [number, number] {
@@ -1025,7 +1057,7 @@ export class SARGameEngine {
     const name = a.orders.name[L], low = name.charAt(0).toLowerCase() + name.slice(1);
     return [
       { who: 'cmd', text: t.greet, shot: 'wide', gesture: 'greet' },
-      { who: 'cmd', text: o.situation[L], shot: 'ots', gesture: 'open' },
+      { who: 'cmd', text: this.lvl ? stageSituation(this.lvl.plan, L) : o.situation[L], shot: 'ots', gesture: 'open' },
       { who: 'you', text: t.askArea, shot: 'you', gesture: 'rest' },
       { who: 'cmd', text: (first ? t.area : t.now)(a.code, low, m, d), shot: 'board', gesture: 'point', area: a },
       { who: 'cmd', text: `${t.cat[a.orders.category]} ${a.orders.intel[L]}`, shot: 'close', gesture: 'open' },
@@ -1040,7 +1072,7 @@ export class SARGameEngine {
   private startBrief(replay: boolean): void {
     if (!this.post) return;
     this.phone = null;
-    this.brief = { stage: replay ? 'talk' : 'site', lines: [], i: 0, t: 0, need: 0, speaking: false, heard: false, final: false, back: null };
+    this.brief = { stage: replay ? 'talk' : 'site', lines: [], i: 0, t: 0, need: 0, speaking: false, heard: false, final: false, back: null, ask: 'questions' };
     if (replay) {
       this.brief.back = { pos: this.playerPos.clone(), yaw: this.playerYaw, dog: [this.body.x, this.body.z, this.body.yaw] };
       const q = this.post.spot;
@@ -1074,6 +1106,7 @@ export class SARGameEngine {
     b.t = 0;
     const l = b.lines[b.i];
     if (!l) {
+      if (b.final && this.askQuiz()) return;
       if (b.stage === 'bye') { if (b.final) { this.brief = null; this.audio.voice.stop(); this.finishMission(); } else this.finishBrief(); return; }
       b.stage = 'ask';
       b.i = b.lines.length - 1;
@@ -1102,13 +1135,30 @@ export class SARGameEngine {
   public answerBrief(id: string): void {
     const b = this.brief, a = this.area;
     if (!b || b.stage !== 'ask' || !a) return;
-    const t = SPOKEN[this.language];
-    if (id === 'go') {
+    const t = SPOKEN[this.language], lv = this.lvl;
+    if (b.ask === 'found' || b.ask === 'empty') { this.answerQuiz(id); return; }
+    if (id === 'go' && lv?.spec.tactic && !lv.side && this.areaIdx === 0 && !b.back) {
+      // Nobody goes in without saying how
+      b.ask = 'tactic';
+      b.stage = 'talk';
+      b.lines = [{ who: 'cmd', text: t.tactic, shot: 'board', gesture: 'point', area: a }];
+      this.teach('tactic');
+    } else if (b.ask === 'tactic') {
+      const k = SIDES[Number(id)];
+      if (!k || !lv) return;
+      const [wx, wz] = this.windVector(), w = Math.hypot(wx, wz) || 1, c = (k[0] * wx + k[1] * wz) / w;
+      lv.side = k;
+      lv.res.entry = c > 0.6 ? 1 : c > -0.1 ? 0.5 : 0;
+      b.ask = 'questions';
+      b.stage = 'bye';
+      b.lines = [{ who: 'you', text: t.sideSay(bearingWord(k[0], k[1], this.language)), shot: 'you', gesture: 'rest' }, { who: 'cmd', text: t.sideOk, shot: 'close', gesture: 'open' }, { who: 'cmd', text: t.bye, shot: 'two', gesture: 'open' }];
+    } else if (id === 'go') {
       b.stage = 'bye';
       b.lines = [{ who: 'you', text: t.go, shot: 'you', gesture: 'rest' }, { who: 'cmd', text: t.bye, shot: 'two', gesture: 'open' }];
     } else {
       const q = this.questionList().find(([k]) => k === id);
       if (!q) return;
+      if (!this.asked[id] && this.areaIdx === 0 && lv) lv.res.asked += 1;
       this.asked[id] = true;
       b.stage = 'talk';
       b.lines = [
@@ -1123,7 +1173,59 @@ export class SARGameEngine {
 
   public skipBrief(): void {
     if (!this.brief) return;
-    if (this.brief.final) { this.brief = null; this.audio.voice.stop(); this.finishMission(); } else this.finishBrief();
+    if (this.brief.final) { this.brief = null; this.audio.voice.stop(); this.finishMission(); return; }
+    const lv = this.lvl;
+    if (lv?.spec.tactic && !lv.side && !this.brief.back) {
+      // The scene can be skipped, the tactic cannot
+      if (this.brief.ask === 'tactic' && this.brief.stage === 'ask') return;
+      this.audio.voice.stop();
+      if (this.brief.stage === 'site' || this.brief.stage === 'walk') this.beginTalk();
+      this.brief.stage = 'ask';
+      this.answerBrief('go');
+      return;
+    }
+    this.finishBrief();
+  }
+
+  /** Questions of the final report: what the pair found and what it left empty. */
+  private askQuiz(): boolean {
+    const b = this.brief!, lv = this.lvl;
+    if (!lv?.spec.quiz || lv.late || lv.res.quiz?.of === 2 || b.stage === 'ask') return false;
+    const t = SPOKEN[this.language], first = !lv.res.quiz;
+    if (first) this.teach('report');
+    lv.res.quiz ??= { right: 0, of: 0 };
+    b.ask = lv.res.quiz.of === 0 ? 'found' : 'empty';
+    b.stage = 'talk';
+    b.i = 0;
+    b.t = 0;
+    b.lines = [{ who: 'cmd', text: b.ask === 'found' ? t.quizFound : t.quizEmpty, shot: 'close', gesture: 'open' }];
+    b.need = 0.4;
+    b.heard = this.audio.voice.say(b.lines[0].text, this.language, 'cmd', () => { if (this.brief === b) b.speaking = false; });
+    b.speaking = false;
+    this.post!.cut('close');
+    b.stage = 'ask';
+    this.emitHud();
+    return true;
+  }
+
+  private answerQuiz(id: string): void {
+    const b = this.brief!, q = this.lvl!.res.quiz!, t = SPOKEN[this.language];
+    const empty = this.areas.filter((a) => a.result === 'clear').map((a) => a.code);
+    const ok = b.ask === 'found' ? Number(id) === this.areas.filter((a) => a.result === 'found').length : id === 'none' ? empty.length === 0 : empty.includes(id);
+    q.of += 1;
+    if (ok) q.right += 1;
+    const say = this.quizChoices().find((c) => c.id === id)?.label ?? id;
+    b.stage = 'talk';
+    b.ask = 'questions';
+    b.lines = [{ who: 'you', text: `${say}.`, shot: 'you', gesture: 'rest' }, { who: 'cmd', text: ok ? t.quizRight : t.quizWrong, shot: 'board', gesture: 'point' }];
+    b.i = -1;
+    this.nextLine();
+  }
+
+  private quizChoices(): Array<{ id: string; label: string }> {
+    const t = SPOKEN[this.language];
+    if (this.brief?.ask === 'found') return this.areas.map((_, i) => i).concat(this.areas.length).map((n) => ({ id: String(n), label: String(n) }));
+    return [...this.areas.map((a) => ({ id: a.code, label: a.code })), { id: 'none', label: t.quizNone }];
   }
 
   /** Back at the post: the pair tells the officer how the sector was left. */
@@ -1132,12 +1234,17 @@ export class SARGameEngine {
     const t = SPOKEN[this.language], open = this.areas.filter((a) => a.result === 'found' && a.extraction !== 'done').map((a) => a.code);
     this.phone = null;
     if (this.k9State !== 'heel') this.issueCommand('recall');
-    this.brief = { stage: 'bye', lines: [
+    const worked = this.areas.filter((a) => a.state === 'worked').length;
+    this.brief = { stage: 'bye', lines: this.lvl?.late ? [
+      { who: 'cmd', text: t.late, shot: 'wide', gesture: 'warn' },
+      { who: 'you', text: t.lateYou(worked, this.areas.length), shot: 'you', gesture: 'rest' },
+      { who: 'cmd', text: t.rest, shot: 'close', gesture: 'open' },
+    ] : [
       { who: 'cmd', text: t.back, shot: 'wide', gesture: 'greet' },
       { who: 'you', text: t.done(this.areas.length, this.areas.filter((a) => a.result === 'found').length), shot: 'you', gesture: 'rest' },
       { who: 'cmd', text: open.length ? t.pending(open.join(', ')) : t.noPending, shot: 'close', gesture: 'open' },
       { who: 'cmd', text: t.rest, shot: this.k9State === 'heel' ? 'dog' : 'two', gesture: 'open' },
-    ], i: -1, t: 0, need: 0, speaking: false, heard: false, final: true, back: null };
+    ], i: -1, t: 0, need: 0, speaking: false, heard: false, final: true, back: null, ask: 'questions' };
     this.errand = null;
     this.vel.set(0, 0);
     this.nextLine();
@@ -1213,7 +1320,7 @@ export class SARGameEngine {
     return {
       stage: b.stage, who: b.stage === 'site' || b.stage === 'walk' ? null : l?.who ?? null, text: b.stage === 'site' || b.stage === 'walk' ? '' : l?.text ?? '',
       title: sc.name[L], sub: sc.isTraining ? sc.region[L] : `${sc.referenceEvent[L]}. ${SPOKEN[L].exercise}`,
-      choices: b.stage === 'ask' ? [...this.questionList().filter(([id]) => !this.asked[id]).map(([id, label]) => ({ id, label })), { id: 'go', label: SPOKEN[L].goLabel }] : [],
+      choices: b.stage !== 'ask' ? [] : b.ask === 'tactic' ? SIDES.map((k, i) => ({ id: String(i), label: SPOKEN[L].side(bearingWord(k[0], k[1], L)) })) : b.ask !== 'questions' ? this.quizChoices() : [...this.questionList().filter(([id]) => !this.asked[id]).map(([id, label]) => ({ id, label })), { id: 'go', label: SPOKEN[L].goLabel }],
     };
   }
 
@@ -1266,7 +1373,8 @@ export class SARGameEngine {
     const was = this.area;
     for (const a of this.unreported()) {
       const n = this.world!.victimNodes[a.node];
-      if (a.result === 'clear' && n.spec.isLive && !a.secondPass) {
+      if (a.result === 'clear' && n.spec.isLive) this.lvl?.missed.add(a.node);
+      if (a.result === 'clear' && n.spec.isLive && !a.secondPass && !this.lvl) {
         // Command does not know better, but the relatives do: a blank area gets a second pass
         a.secondPass = true;
         a.result = 'none';
@@ -1504,6 +1612,7 @@ export class SARGameEngine {
   }
 
   public cycleWeather(): void {
+    if (this.lvl) return;
     const idx = WEATHER_ORDER.indexOf(this.weatherId);
     const next = WEATHER_ORDER[(idx + 1) % WEATHER_ORDER.length];
     this.setWeather(next);
@@ -1559,14 +1668,15 @@ export class SARGameEngine {
       return;
     }
     if (act === 'base' && this.post) { this.walkTo(this.post.spot.x, this.post.spot.z, 0.4, () => this.closingTalk()); return; }
-    if (act === 'send') { this.issueCommand('search'); return; }
+    if (act === 'wind') { this.triggerWindCheck(); return; }
+    if (act === 'send' || act === 'recall') { this.issueCommand(act === 'send' ? 'search' : 'recall'); return; }
     if (act === 'dog') { this.walkTo(this.k9Pos.x, this.k9Pos.z, 1.7, null); return; }
     if ((act === 'go' || act === 'panel') && a && this.world) {
       const mk = this.world.victimNodes[a.node].spec.markingOffset;
       if (act === 'panel') this.walkTo(mk[0], mk[2], 1.3, null);
       else {
         // To the open side of the area, a few steps short of the rubble
-        const dx = mk[0] - a.x, dz = mk[2] - a.z, d = Math.hypot(dx, dz) || 1, r = a.r * 0.85;
+        const [dx, dz] = this.lvl?.side ?? [mk[0] - a.x, mk[2] - a.z], d = Math.hypot(dx, dz) || 1, r = a.r * 0.85;
         this.walkTo(a.x + (dx / d) * r, a.z + (dz / d) * r, 1.2, null);
       }
       return;
@@ -1624,6 +1734,8 @@ export class SARGameEngine {
     // Start dog at heel ready for handler command
     this.k9Command = 'recall';
     this.k9State = 'heel';
+    if (this.lvl) { const l = this.lvl; this.setStage(l.plan, this.carry); }
+    if (this.carry) { this.k9Stamina = Math.min(100, this.carry.stamina + 12); this.k9HeatStress = Math.max(12, this.carry.heat - 12); }
     this.startBrief(false);
   }
 
@@ -1649,6 +1761,7 @@ export class SARGameEngine {
   public issueCommand(cmd: K9Command): void {
     if (this.phase !== 'playing' || !this.world || !this.k9 || this.panel || this.brief) return;
     this.audio.unlock();
+    this.levelHears(cmd);
     this.handlerRig.triggerRadio();
     this.body3?.trigger('radio');
     const txt = UI_TEXT[this.language];
@@ -1871,6 +1984,10 @@ export class SARGameEngine {
       return;
     }
 
+    if (this.lvl && this.k9State === 'alerting' && this.lvl.holdT < this.lvl.spec.holdSec) {
+      this.showRadio(UI_TEXT[this.language].lvHoldOn, 'warning', 3);
+      return;
+    }
     // Close to the dog before saying yes: the handler listens and looks from there
     const gap = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
     if (this.body3 && !near && this.k9State === 'alerting' && gap > 2.3) {
@@ -1899,7 +2016,7 @@ export class SARGameEngine {
       }
     } else {
       // False scent pocket
-      if (this.k9State === 'false_interest') {
+      if (this.k9State === 'false_interest' && !this.lvl?.spec.decide) {
         node.dismissed = true;
         this.k9Bond = Math.min(100, this.k9Bond + 3);
         this.audio.playRadioConfirm(true);
@@ -1908,6 +2025,7 @@ export class SARGameEngine {
         this.falseAlerts += 1;
         node.dismissed = true;
         this.audio.playRadioConfirm(false);
+        if (this.lvl) this.teach('false');
         this.showRadio(txt.msgFalseAlert, 'warning', 4.0);
       }
       this.k9ActiveVictim = null;
@@ -1915,6 +2033,136 @@ export class SARGameEngine {
       this.k9Command = 'search';
       this.brain.newCast();
     }
+  }
+
+  /** The handler reads the dog and says there is nobody here. */
+  public denyAlert(): void {
+    const v = this.k9ActiveVictim;
+    if (!this.world || !v || !this.lvl?.spec.decide || (this.k9State !== 'alerting' && this.k9State !== 'false_interest')) return;
+    if (v.spec.isLive) this.lvl.missed.add(this.world.victimNodes.indexOf(v));
+    v.dismissed = true;
+    v.beaconLight.visible = false;
+    this.audio.playRadioConfirm(true);
+    this.showRadio(UI_TEXT[this.language].lvDenied, 'neutral', 3.4);
+    this.k9ActiveVictim = null;
+    this.k9State = 'searching';
+    this.k9Command = 'search';
+    this.brain.newCast();
+    this.emitHud();
+  }
+
+  // ---------------------------------------------------------------- levels
+
+  /** Sets up one search of a level, or goes back to free missions with null. */
+  public setStage(plan: StagePlan | null, carry: { stamina: number; heat: number } | null = null): void {
+    this.carry = plan?.tired ? carry : null;
+    this.lvl = plan && {
+      plan, spec: levelSpec(plan.level), seen: new Set(), lesson: null, side: null, judged: false, drill: 'wind', drillT: 0, holdT: 0, missed: new Set(), late: false,
+      res: { found: 0, total: plan.areas.filter((a) => a.alive).length, falseAlarms: 0, missed: 0, helped: 0, recall: false, wind: false, asked: 0, askable: 0, entry: 0, entered: false, covered: 0, reported: false, quiz: null, timedOut: false, elapsedSec: 0, strainSec: 0, stamina: 100, heat: 12 },
+    };
+    if (!plan) return;
+    const sc = SCENARIOS[plan.scenario];
+    this.scenarioId = plan.scenario;
+    this.weatherId = plan.weather ?? sc.defaultWeather;
+    this.teamLevel = sc.recommendedTeamLevel;
+    this.deploymentZoneId = getDeploymentZones(sc)[0].id;
+    this.dynamicWeather = false;
+  }
+
+  /** Puts the menu back on the free mission that was chosen. */
+  public showScenario(id: ScenarioId, weather: WeatherId, dynamic: boolean): void {
+    const sc = SCENARIOS[id];
+    this.scenarioId = id;
+    this.weatherId = weather;
+    this.dynamicWeather = dynamic;
+    this.teamLevel = sc.recommendedTeamLevel;
+    this.deploymentZoneId = getDeploymentZones(sc)[0].id;
+    this.applyWeatherImmediate(weather);
+    this.rebuildWorld();
+    this.rebuildK9();
+    this.emitHud();
+  }
+
+  private carry: { stamina: number; heat: number } | null = null;
+
+  /** Shows a lesson once per search, with where it comes from. */
+  private teach(id: LessonId): void {
+    const lv = this.lvl;
+    if (!lv || lv.seen.has(id)) return;
+    lv.seen.add(id);
+    lv.lesson = { id, t: 11 };
+  }
+
+  /** What an order means for the level: a second call, or a word to a dog that is already on scent. */
+  private levelHears(cmd: K9Command): void {
+    const lv = this.lvl, st = this.k9State;
+    if (!lv || cmd === 'confirm' || this.aftershockActive) return;
+    if (cmd !== 'hydrate' && (st === 'scent_tracking' || st === 'alerting')) { lv.res.helped += 1; lv.holdT = 0; this.teach('scent'); }
+    if (cmd === 'recall') {
+      const far = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z) > 3.5;
+      if (lv.drill === 'back') { lv.drill = 'send'; this.showRadio(UI_TEXT[this.language].lvTwice, 'warning', 4.2); }
+      else if (lv.drill !== 'done' && far && st !== 'heel' && st !== 'rewarded') lv.drill = 'back';
+    }
+  }
+
+  private updateLevel(dt: number): void {
+    const lv = this.lvl, st = this.k9State;
+    if (!lv) return;
+    if (lv.lesson && (lv.lesson.t -= this.panel || this.phone ? 0 : dt) <= 0) lv.lesson = null;
+    if (this.brief || this.panel) return;
+    const txt = UI_TEXT[this.language], S = lv.spec, a = this.area;
+    if (this.trainingSteps.windCheck) this.teach('wind');
+    if (this.send) this.teach('harness');
+    if (st === 'scent_tracking') this.teach('scent');
+    if (st === 'alerting') { lv.holdT += dt; this.teach(S.holdSec ? 'hold' : S.decide ? 'decide' : 'bark'); } else lv.holdT = 0;
+    if (st === 'false_interest') this.teach('decide');
+    if (this.contextualPrompt?.action === 'mark') this.teach(this.clearableArea() ? 'clear' : 'mark');
+    if (st === 'searching' && !lv.judged && a) {
+      // First send: was the wind read, and is the handler on the side that was announced?
+      lv.judged = true;
+      lv.res.wind = this.trainingSteps.windCheck;
+      if (lv.side) {
+        const dx = this.playerPos.x - a.x, dz = this.playerPos.z - a.z, d = Math.hypot(dx, dz) || 1;
+        lv.res.entered = d < a.r + 9 && (dx * lv.side[0] + dz * lv.side[1]) / d > 0.45;
+      }
+      if (lv.plan.tired) this.teach('streak');
+      if (lv.plan.weather === 'night_blackout') this.teach('night');
+    }
+    if (st !== 'heel' && st !== 'hydrating' && st !== 'staying' && (this.k9Stamina < 14 || this.k9HeatStress > 90)) lv.res.strainSec += dt;
+    if (S.drill && lv.drill !== 'done') {
+      const far = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
+      lv.drillT += dt;
+      if (lv.drill === 'wind' && this.trainingSteps.windCheck) lv.drill = 'send';
+      else if (lv.drill === 'send' && (st === 'searching' || st === 'fan_searching')) { lv.drill = 'out'; lv.drillT = 0; }
+      else if (lv.drill === 'out' && st === 'searching' && lv.drillT > 4 && far > 5) { lv.drill = 'recall'; this.teach('recall'); }
+      else if ((lv.drill === 'out' || lv.drill === 'recall') && st !== 'searching' && st !== 'fan_searching') lv.drill = 'send';
+      else if (lv.drill === 'back' && st === 'heel' && far < 2.6) { lv.drill = 'done'; lv.res.recall = true; this.showRadio(txt.lvRecallOk, 'success', 4); }
+    }
+    if (S.limitSec && !lv.late && this.missionElapsed >= S.limitSec && !this.areas.every((q) => q.state === 'worked')) {
+      lv.late = true;
+      this.errand = null;
+      this.closingTalk();
+    }
+  }
+
+  private levelResult(): SearchResult {
+    const lv = this.lvl!, r = lv.res, qs = this.questionList();
+    const live = this.world!.victimNodes.filter((n) => n.spec.isLive);
+    return {
+      ...r, found: live.filter((n) => n.confirmed).length, falseAlarms: this.falseAlerts, missed: [...lv.missed].filter((i) => !this.world!.victimNodes[i].confirmed).length,
+      asked: lv.res.asked, askable: qs.length, covered: this.areas.reduce((q, a) => q + (a.result === 'found' ? 1 : a.covered), 0) / Math.max(1, this.areas.length),
+      reported: this.areas.every((a) => a.reported), timedOut: lv.late, elapsedSec: Math.round(this.missionElapsed), strainSec: Math.round(r.strainSec), stamina: Math.round(this.k9Stamina), heat: Math.round(this.k9HeatStress),
+    };
+  }
+
+  private levelHud(): LevelHud | null {
+    const lv = this.lvl, L = this.language;
+    if (!lv) return null;
+    return {
+      id: lv.plan.level, name: lv.spec.name[L], stage: lv.plan.stage, stages: lv.plan.stages, leftSec: lv.spec.limitSec ? Math.max(0, Math.ceil(lv.spec.limitSec - this.missionElapsed)) : null,
+      found: this.world!.victimNodes.filter((n) => n.spec.isLive && n.confirmed).length, goal: lv.spec.pass[L],
+      lesson: lv.lesson && { id: lv.lesson.id, text: LESSONS[lv.lesson.id].text[L], source: LESSONS[lv.lesson.id].source[L] },
+    };
   }
 
   public triggerWindCheck(): void {
@@ -2016,6 +2264,7 @@ export class SARGameEngine {
         overallScore: overall,
         grade,
         completedAt: new Date().toISOString(),
+        search: this.lvl ? this.levelResult() : null,
       };
       this.callbacks.onMissionComplete(debrief);
       this.emitHud();
@@ -2391,6 +2640,7 @@ export class SARGameEngine {
   }
 
   private closeUp = 0;
+  private lvl: LevelState | null = null;
   private braced = false;
   private pushing = 0;
   private lunge = 0;
@@ -2510,12 +2760,12 @@ export class SARGameEngine {
       }
     } else {
       this.k9Stamina = THREE.MathUtils.clamp(
-        this.k9Stamina - dt * (1.65 - (breed.stats.stamina / 100) * 0.72) * workRate + (workRate < 0.3 ? dt * 2.2 : 0),
+        this.k9Stamina - dt * (1.65 - (breed.stats.stamina / 100) * 0.72) * workRate * (this.lvl ? 0.42 : 1) + (workRate < 0.3 ? dt * (this.lvl ? 0.45 : 2.2) : 0),
         8,
         100
       );
       this.k9HeatStress = THREE.MathUtils.clamp(
-        this.k9HeatStress + dt * heatFactor * (workRate > 0.5 ? 1.85 : -0.85),
+        this.k9HeatStress + dt * heatFactor * (workRate > 0.5 ? (this.lvl ? 0.8 : 1.85) : this.lvl ? -0.4 : -0.85),
         4,
         100
       );
@@ -2776,11 +3026,11 @@ export class SARGameEngine {
             v.beaconMat.color.setHex(0xf59e0b);
             v.beaconMat.emissive.setHex(0xd97706);
             v.beaconMat.emissiveIntensity = 1.25;
-            this.showRadio(UI_TEXT[this.language].msgDogAlert, 'alert', 4.5);
+            this.showRadio(this.lvl?.spec.tactic ? UI_TEXT[this.language].lvDogMarks : UI_TEXT[this.language].msgDogAlert, 'alert', 4.5);
           } else {
             this.k9State = 'false_interest';
             this.k9BarkTimer = 6;
-            this.showRadio(UI_TEXT[this.language].msgDogInterest, 'warning', 4.2);
+            this.showRadio(this.lvl?.spec.tactic ? UI_TEXT[this.language].lvDogMarks : UI_TEXT[this.language].msgDogInterest, this.lvl?.spec.tactic ? 'alert' : 'warning', 4.2);
           }
           }
         }
@@ -2884,7 +3134,7 @@ export class SARGameEngine {
 
   private updateAftershocks(dt: number): void {
     if ((this.panel || this.brief) && !this.aftershockActive) return; // Nothing shakes while command is on the radio
-    if (SCENARIOS[this.scenarioId].isTraining) return; // Safe practice yard with zero aftershocks
+    if (SCENARIOS[this.scenarioId].isTraining || (this.lvl && this.lvl.plan.level < 4)) return; // Safe practice yard with zero aftershocks
     const txt = UI_TEXT[this.language];
     if (this.aftershockActive) {
       this.aftershockDuration -= dt;
@@ -2950,6 +3200,11 @@ export class SARGameEngine {
         this.contextualPrompt = this.errand ? null : { key: 'E', label: txt.act.dog, action: 'dog' };
         return;
       }
+      if (this.lvl?.spec.decide && !this.k9ActiveVictim.confirmed && !this.k9ActiveVictim.dismissed) {
+        const wait = this.k9State === 'alerting' && this.lvl.holdT < this.lvl.spec.holdSec;
+        this.contextualPrompt = wait || this.errand ? null : { key: 'X', label: `${txt.lvYes} (${this.labelOf(this.k9ActiveVictim)})`, action: 'confirm', targetId: this.k9ActiveVictim.spec.id, alt: { label: txt.lvNo, action: 'deny' } };
+        return;
+      }
       if (this.k9ActiveVictim.spec.isLive && !this.k9ActiveVictim.confirmed) {
         this.contextualPrompt = {
           key: 'X',
@@ -2998,6 +3253,12 @@ export class SARGameEngine {
   private nextAction(): ContextualPrompt | null {
     const a = this.area, t = UI_TEXT[this.language].act;
     if (this.brief || this.send || this.errand || !a) return null;
+    const drill = this.lvl?.spec.drill ? this.lvl.drill : 'done', free = (this.k9State === 'heel' || this.k9State === 'staying') && this.k9RewardTimer <= 0;
+    if (drill !== 'done') {
+      if (drill === 'wind') return { key: 'G', label: t.wind, action: 'wind' };
+      if (drill === 'send' && free) return { key: 'E', label: t.send, action: 'send' };
+      return drill === 'recall' ? { key: '3', label: t.recall, action: 'recall' } : null;
+    }
     if (this.areas.every((q) => q.state === 'worked')) return this.post ? { key: 'E', label: t.base, action: 'base' } : null;
     if (a.state !== 'assigned') return null;
     const away = Math.hypot(a.x - this.playerPos.x, a.z - this.playerPos.z) - a.r;
@@ -3012,6 +3273,13 @@ export class SARGameEngine {
     const t = UI_TEXT[this.language].next, a = this.area, act = this.contextualPrompt?.action;
     if (this.brief) return UI_TEXT[this.language].sceneWalk;
     if (this.send) return t.harness;
+    const lv = this.lvl;
+    if (lv && !this.aftershockActive) {
+      const x = UI_TEXT[this.language], s1 = this.k9State;
+      if (s1 === 'alerting' && this.k9ActiveVictim && lv.holdT < lv.spec.holdSec) return x.lvHold.replace('{s}', String(Math.floor(lv.holdT))).replace('{n}', String(lv.spec.holdSec));
+      if (lv.spec.decide && this.k9ActiveVictim && (s1 === 'alerting' || s1 === 'false_interest')) return act === 'dog' ? x.lvSee : x.lvDecide;
+      if (lv.spec.drill && lv.drill !== 'done' && act !== 'mark' && act !== 'report' && act !== 'confirm' && s1 !== 'rewarded' && s1 !== 'alerting' && s1 !== 'scent_tracking') return x.lvDrill[lv.drill];
+    }
     const put = (q: string) => q.replace('{c}', a?.code ?? '').replace('{p}', String(Math.round((a?.covered ?? 0) * 100)));
     if (this.aftershockActive) return act === 'brace' ? t.brace : t.held;
     if (this.areas.length && this.areas.every((q) => q.state === 'worked') && this.k9State !== 'rewarded' && act !== 'mark' && act !== 'report') return t.all;
@@ -3085,6 +3353,7 @@ export class SARGameEngine {
       insaragPhase,
       panel: this.panel,
       phone: this.phoneView(),
+      level: this.levelHud(),
       next: this.nextLineText(),
       brief: this.briefView(),
       voice: { on: this.audio.voice.enabled, available: this.audio.voice.available(this.language) },
@@ -3132,7 +3401,7 @@ export class SARGameEngine {
       playerX: Math.round(this.playerPos.x),
       playerZ: Math.round(this.playerPos.z),
       dogRelBearingDeg,
-      isTraining: Boolean(scenario.isTraining),
+      isTraining: Boolean(scenario.isTraining) && !this.lvl,
       trainingSteps: { ...this.trainingSteps },
       teamLevel: this.teamLevel,
       teamMemberCount: USAR_TEAMS[this.teamLevel].personnelCount,
@@ -3214,6 +3483,7 @@ export class SARGameEngine {
       this.updateDrone(dt);
       this.updateAftershocks(dt);
       this.updateContextualPrompt();
+      this.updateLevel(dt);
       this.handlerRig.update(dt, this.moveSpeed, this.crouching, this.elapsedTotal, true);
       if (this.radioMsg) {
         this.radioMsg.timer -= dt;
@@ -3246,7 +3516,7 @@ export class SARGameEngine {
           this.voidGlow.position.set(n.spec.position[0], this.world.groundHeightAt(n.spec.position[0], n.spec.position[2]) + 0.42, n.spec.position[2] - 0.4);
         }
       }
-      this.voidGlow.intensity = best < Infinity ? 1.1 : 0;
+      this.voidGlow.intensity = best < Infinity && !this.lvl ? 1.1 : 0;
     }
 
     // Keep shadow map centered around action

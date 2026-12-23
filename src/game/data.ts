@@ -45,7 +45,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'malinois',
     name: { es: 'Pastor Belga Malinois', en: 'Belgian Malinois' },
     origin: { es: 'ASECC / IRO Urban', en: 'ASECC / IRO Urban' },
-    certification: { es: 'IRO RH-T B · Escombros', en: 'IRO RH-T B · Rubble' },
+    certification: { es: 'Escombros', en: 'Rubble' },
     summary: {
       es: 'Alta velocidad, mordida de presa y agilidad sobresaliente en losas de hormigón inclinadas.',
       en: 'High speed, intense prey drive, and exceptional agility over unstable concrete slabs.',
@@ -75,7 +75,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'gsd',
     name: { es: 'Pastor Alemán', en: 'German Shepherd' },
     origin: { es: 'Estándar IRO / USAR', en: 'IRO / USAR Standard' },
-    certification: { es: 'INSARAG K9 Nivel B', en: 'INSARAG K9 Level B' },
+    certification: { es: 'Escombros y área', en: 'Rubble and area' },
     summary: {
       es: 'Equilibrio clásico entre resistencia, temple ante réplicas sísmicas y ladrido constante.',
       en: 'Classic balance of endurance, composure during aftershocks, and sustained bark alert.',
@@ -105,7 +105,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'labrador',
     name: { es: 'Labrador Retriever', en: 'Labrador Retriever' },
     origin: { es: 'ASECC Argentina / FEMA', en: 'ASECC Argentina / FEMA' },
-    certification: { es: 'RH-T / Áreas Colapsadas', en: 'RH-T / Collapsed Zones' },
+    certification: { es: 'Áreas colapsadas', en: 'Collapsed zones' },
     summary: {
       es: 'Olfato extraordinario en polvo fino, excelente tolerancia física y trato calmo con víctimas.',
       en: 'Extraordinary scenting in fine dust, high endurance, and calm presence near survivors.',
@@ -135,7 +135,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'golden',
     name: { es: 'Golden Retriever', en: 'Golden Retriever' },
     origin: { es: 'IRO Alpino / Rescate', en: 'IRO Alpine / Rescue' },
-    certification: { es: 'RH-L / Montaña y Escombro', en: 'RH-L / Mountain & Rubble' },
+    certification: { es: 'Montaña y escombro', en: 'Mountain and rubble' },
     summary: {
       es: 'Manto denso para bajas temperaturas, lectura amplia de conos de olor y alta docilidad.',
       en: 'Dense coat ideal for cold climates, wide scent-cone sweeping, and steady handler bond.',
@@ -165,7 +165,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'border_collie',
     name: { es: 'Border Collie', en: 'Border Collie' },
     origin: { es: 'IRO Alta Montaña', en: 'IRO High Mountain' },
-    certification: { es: 'RH-F / Terreno Quebrado', en: 'RH-F / Steep Terrain' },
+    certification: { es: 'Terreno quebrado', en: 'Steep terrain' },
     summary: {
       es: 'Precisión direccional a distancia y máxima agilidad en laderas rocosas y huecos estrechos.',
       en: 'Laser directional obedience at range and unmatched agility across rocky scree and voids.',
@@ -195,7 +195,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'bloodhound',
     name: { es: 'Bloodhound (Sabueso)', en: 'Bloodhound' },
     origin: { es: 'Mantrailing Especializado', en: 'Specialist Mantrailing' },
-    certification: { es: 'RH-M / Discriminación', en: 'RH-M / Scent Discrimination' },
+    certification: { es: 'Discriminación de olor', en: 'Scent discrimination' },
     summary: {
       es: 'Capacidad olfativa sin rival para diferenciar personas vivas de falsos olores en profundidad.',
       en: 'Unrivaled olfactory depth to separate live human scent from debris distractions.',
@@ -225,7 +225,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'brittany',
     name: { es: 'Bretón Español', en: 'Brittany Spaniel' },
     origin: { es: 'ASECC / IRO Escombros', en: 'ASECC / IRO Rubble' },
-    certification: { es: 'RH-T / Ágil en Huecos', en: 'RH-T / Void Specialist' },
+    certification: { es: 'Ágil en huecos', en: 'Agile in voids' },
     summary: {
       es: 'Spaniel compacto y sumamente incansable. Excelente olfato en aire libre, velocidad entre vigas y acceso ágil a espacios colapsados estrechos.',
       en: 'Compact, relentless spaniel. Outstanding air-scenting, nimble scrambling across beams, and effortless access into narrow collapsed voids.',
@@ -547,8 +547,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioSpec> = {
     referenceEvent: { es: 'Práctica guiada sin réplicas', en: 'Guided practice · No quakes' },
     terrainType: { es: 'Pista de escombros, tubos y agilidad', en: 'Practice rubble, culverts & agility' },
     briefing: {
-      es: 'Pista oficial inspirada en ACECC Argentina / IRO para practicar lectura de viento, búsqueda en abanico, avance dirigido, vista del perro en caños de hormigón, ladrido de alerta y marcaje INSARAG sin riesgo de réplicas.',
-      en: 'Official-style ACECC Argentina / IRO practice compound to master wind reading, fan sweeps, directed casts, the dog\'s view inside concrete culverts, bark alerts, and INSARAG markings without aftershock pressure.',
+      es: 'Pista de práctica inspirada en ACECC Argentina / IRO para practicar lectura de viento, búsqueda en abanico, avance dirigido, vista del perro en caños de hormigón, ladrido de alerta y marcaje INSARAG sin riesgo de réplicas.',
+      en: 'ACECC-style Argentina / IRO practice compound to master wind reading, fan sweeps, directed casts, the dog\'s view inside concrete culverts, bark alerts, and INSARAG markings without aftershock pressure.',
     },
     imagePath: SCENARIO_IMAGES.training,
     defaultWeather: 'clear_dust',
@@ -1487,7 +1487,10 @@ export const UI_TEXT: Record<
     you: string;
     commander: string;
     next: Record<'go' | 'send' | 'search' | 'scent' | 'dog' | 'confirm' | 'mark' | 'report' | 'panel' | 'wait' | 'harness' | 'reward' | 'drink' | 'back' | 'all' | 'brace' | 'held', string>;
-    act: Record<'go' | 'send' | 'dog' | 'panel' | 'base' | 'brace', string>;
+    act: Record<'go' | 'send' | 'dog' | 'panel' | 'base' | 'brace' | 'wind' | 'recall', string>;
+    lvYes: string; lvNo: string; lvHold: string; lvHoldOn: string; lvSee: string; lvDecide: string; lvDogMarks: string; lvDenied: string; lvTwice: string; lvRecallOk: string;
+    lvDrill: Record<'wind' | 'send' | 'out' | 'recall' | 'back' | 'done', string>;
+    lvTab: string; lvFree: string; lvStart: string; lvResume: string; lvAgain: string; lvNext: string; lvNextSearch: string; lvPassed: string; lvFailed: string; lvDone: string; lvLearn: string; lvPass: string; lvSources: string; lvOurs: string; lvSource: string; lvBack: string; lvSearchOf: string; lvSoFar: string; lvSoFarBody: string; lvRules: string; lvIntro: string;
     utilMap: string;
     utilDrone: string;
     mapTitle: string;
@@ -1664,7 +1667,11 @@ export const UI_TEXT: Record<
       go: 'Vaya a {c}', send: 'Mande al perro a buscar', search: 'El perro busca. Cubierto {p}%', scent: 'Captó olor. Déjelo trabajar', dog: 'El perro ladra. Acérquese a él', confirm: 'Ladrido sostenido. Confírmelo',
       mark: 'Pinte el resultado en el panel', report: 'Reporte {c} a comando', panel: 'Área cubierta. Vaya al panel de {c}', wait: 'Espere al equipo de extracción', harness: 'Le quita el arnés', reward: 'Premie al perro', drink: 'El perro toma agua', back: 'El perro regresa', all: 'Sector trabajado. Vuelva con el jefe de comando', brace: 'Réplica. Perro quieto y usted agachado', held: 'Quédese así hasta que pase',
     },
-    act: { go: 'Ir a {c}', send: 'Mandar a buscar', dog: 'Ir con el perro', panel: 'Ir al panel', base: 'Volver al puesto de comando', brace: 'Quieto y agacharse' },
+    act: { go: 'Ir a {c}', send: 'Mandar a buscar', dog: 'Ir con el perro', panel: 'Ir al panel', base: 'Volver al puesto de comando', brace: 'Quieto y agacharse', wind: 'Comprobar el viento', recall: 'Llamar al perro' },
+    lvYes: 'Hay una persona', lvNo: 'No hay nadie', lvHold: 'Ladra solo: {s} de {n} s. Guarde silencio', lvHoldOn: 'Todavía no. Deje que ladre 30 segundos sin ayuda.', lvSee: 'El perro marca algo. Acérquese y véalo', lvDecide: '¿Ladra sin parar o solo olfatea? Decida',
+    lvTab: 'Formación', lvFree: 'Misión libre', lvStart: 'Empezar nivel {n}', lvResume: 'Seguir en la búsqueda {s} de {t}', lvAgain: 'Repetir el nivel', lvNext: 'Ir al nivel {n}', lvNextSearch: 'Siguiente búsqueda', lvPassed: 'Nivel {n} superado', lvFailed: 'Todavía no. Vuelva a intentarlo', lvDone: 'Superado', lvLearn: 'Qué se practica', lvPass: 'Para pasar', lvSources: 'De dónde sale', lvOurs: 'Qué cambió el juego', lvSource: 'Fuente', lvBack: 'Volver a los niveles', lvSearchOf: 'Búsqueda {s} de {t}', lvSoFar: 'Búsqueda {s} de {t} terminada', lvSoFarBody: 'Llevan {f} personas localizadas. El resultado completo sale al final.', lvRules: 'Lo que ha practicado', lvIntro: 'Cinco niveles para practicar el método de búsqueda. Puede empezar por cualquiera.',
+    lvDogMarks: 'El perro se detuvo en un punto. Obsérvelo.', lvDenied: 'Punto descartado. El perro sigue buscando.', lvTwice: 'Lo llamó dos veces. Mándelo otra vez y llámelo solo una.', lvRecallOk: 'Volvió al primer llamado. Prémielo con calma y siga.',
+    lvDrill: { wind: 'Compruebe hacia dónde va el viento', send: 'Mande al perro. Lo va a llamar enseguida', out: 'Déjelo alejarse', recall: 'Llámelo ahora, una sola vez', back: 'Espere en silencio. No repita el llamado', done: '' },
     utilMap: 'Mapa',
     utilDrone: 'Dron',
     mapTitle: 'Mapa del sector',
@@ -1840,7 +1847,11 @@ export const UI_TEXT: Record<
       go: 'Go to {c}', send: 'Send the dog to search', search: 'The dog is searching. {p}% covered', scent: 'It has scent. Let it work', dog: 'The dog is barking. Go to it', confirm: 'Sustained bark. Confirm it',
       mark: 'Paint the result on the panel', report: 'Report {c} to command', panel: 'Area covered. Go to the {c} panel', wait: 'Wait for the extraction team', harness: 'Harness coming off', reward: 'Reward the dog', drink: 'The dog is drinking', back: 'The dog is coming back', all: 'Sector worked. Go back to the officer in charge', brace: 'Aftershock. Dog still, you down', held: 'Hold until it passes',
     },
-    act: { go: 'Go to {c}', send: 'Send to search', dog: 'Go to the dog', panel: 'Go to the panel', base: 'Back to the command post', brace: 'Stay and get down' },
+    act: { go: 'Go to {c}', send: 'Send to search', dog: 'Go to the dog', panel: 'Go to the panel', base: 'Back to the command post', brace: 'Stay and get down', wind: 'Check the wind', recall: 'Call the dog' },
+    lvYes: 'Someone is here', lvNo: 'Nobody here', lvHold: 'Barking alone: {s} of {n} s. Stay silent', lvHoldOn: 'Not yet. Let it bark for 30 seconds unaided.', lvSee: 'The dog has something. Go and watch it', lvDecide: 'Barking without a break, or only sniffing? You decide',
+    lvTab: 'Training', lvFree: 'Free mission', lvStart: 'Start level {n}', lvResume: 'Carry on with search {s} of {t}', lvAgain: 'Repeat the level', lvNext: 'Go to level {n}', lvNextSearch: 'Next search', lvPassed: 'Level {n} passed', lvFailed: 'Not yet. Try it again', lvDone: 'Passed', lvLearn: 'What you practise', lvPass: 'To pass', lvSources: 'Where it comes from', lvOurs: 'What the game changed', lvSource: 'Source', lvBack: 'Back to the levels', lvSearchOf: 'Search {s} of {t}', lvSoFar: 'Search {s} of {t} finished', lvSoFarBody: '{f} people located so far. The full result comes at the end.', lvRules: 'What you have practised', lvIntro: 'Five levels to practise the search method. You can start with any of them.',
+    lvDogMarks: 'The dog has stopped at one spot. Watch it.', lvDenied: 'Spot ruled out. The dog keeps searching.', lvTwice: 'You called twice. Send it again and call only once.', lvRecallOk: 'It came back on the first call. Praise it calmly and carry on.',
+    lvDrill: { wind: 'Check which way the wind goes', send: 'Send the dog. You will call it back shortly', out: 'Let it move away', recall: 'Call it now, just once', back: 'Wait in silence. Do not call again', done: '' },
     utilMap: 'Map',
     utilDrone: 'Drone',
     mapTitle: 'Sector map',

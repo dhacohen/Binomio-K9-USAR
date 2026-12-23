@@ -365,6 +365,17 @@ export const SPOKEN = {
     noPending: 'Bien hecho. Ya están con el equipo médico.',
     rest: 'Revise al perro, dele agua y descansen. Se lo ganaron.',
     exercise: 'Ejercicio. Las personas y los edificios son ficticios.',
+    tactic: '¿Cuál es su táctica? ¿Por qué lado entran?',
+    side: (d: string) => `Por el ${d}`,
+    sideSay: (d: string) => `Entramos por el ${d}, con el perro suelto y sin arnés.`,
+    sideOk: 'Recibido. Esa es su táctica.',
+    quizFound: '¿A cuántas personas marcó el perro?',
+    quizEmpty: '¿Qué área quedó sin marcación?',
+    quizNone: 'Ninguna',
+    quizRight: 'Coincide con el croquis.',
+    quizWrong: 'No coincide con el croquis. Revíselo antes de informar.',
+    late: 'Se cumplió el tiempo de esta búsqueda. Regresen con el perro.',
+    lateYou: (n: number, m: number) => `Quedaron trabajadas ${n} de ${m} áreas.`,
   },
   en: {
     greet: 'K9 team, welcome. I am in charge of this incident.',
@@ -387,6 +398,17 @@ export const SPOKEN = {
     noPending: 'Well done. They are with the medical team now.',
     rest: 'Check the dog, give it water and get some rest. You earned it.',
     exercise: 'Exercise. People and buildings are fictional.',
+    tactic: 'What is your tactic? Which side are you going in from?',
+    side: (d: string) => `From the ${d}`,
+    sideSay: (d: string) => `We go in from the ${d}, dog off lead and no harness.`,
+    sideOk: 'Copy. That is your tactic.',
+    quizFound: 'How many people did the dog indicate?',
+    quizEmpty: 'Which area had no indication?',
+    quizNone: 'None',
+    quizRight: 'That matches the sketch.',
+    quizWrong: 'That does not match the sketch. Check it before you report.',
+    late: 'Time is up for this search. Come back with the dog.',
+    lateYou: (n: number, m: number) => `${n} of ${m} areas were worked.`,
   },
 } as const;
 
@@ -402,6 +424,7 @@ export interface BriefView {
 }
 
 export type PhoneTab = 'orders' | 'map' | 'drone';
+export interface PhoneRule { text: string; source: string }
 export interface PhoneView {
   tab: PhoneTab;
   title: string;
@@ -410,6 +433,8 @@ export interface PhoneView {
   questions: Array<{ id: string; ask: string; answer: string | null }>;
   canReplay: boolean;
   map: SectorMap | null;
+  /** What the level being played asks for, and what it has taught so far. */
+  level: { name: string; pass: string; rules: PhoneRule[] } | null;
 }
 
 /** Lines that hand over one area: where it is, what is known, what can hurt you. */

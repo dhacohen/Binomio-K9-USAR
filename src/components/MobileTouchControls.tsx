@@ -29,6 +29,7 @@ interface MobileTouchControlsProps {
   onRotateLook: (dx: number, dy: number) => void;
   onToggleCrouch: () => void;
   onContextAction: () => void;
+  onDeny: () => void;
   onCommand: (cmd: K9Command) => void;
   onToggleHeadlamp: () => void;
   onWindCheck: () => void;
@@ -48,6 +49,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onRotateLook,
   onToggleCrouch,
   onContextAction,
+  onDeny,
   onCommand,
   onToggleHeadlamp,
   onWindCheck,
@@ -152,8 +154,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
     { id: 'mark', label: txt.utilMark, icon: <SprayCan className="h-5 w-5" />, go: onMarkVoid },
     { id: 'crouch', label: language === 'es' ? 'Agacharse' : 'Crouch', icon: <ChevronsDown className="h-5 w-5" />, on: hud.crouching, go: onToggleCrouch },
     { id: 'lamp', label: language === 'es' ? 'Linterna' : 'Lamp', icon: <Flashlight className="h-5 w-5" />, on: hud.headlampOn, go: onToggleHeadlamp },
-    { id: 'ics', label: `${language === 'es' ? 'Sonda' : 'Probe'} (${hud.supportChargesLeft})`, icon: <Radio className="h-5 w-5" />, go: onIcsSupport },
-    { id: 'weather', label: language === 'es' ? 'Clima' : 'Weather', icon: <CloudRain className="h-5 w-5" />, go: onCycleWeather },
+    ...(hud.level ? [] : [{ id: 'ics', label: `${language === 'es' ? 'Sonda' : 'Probe'} (${hud.supportChargesLeft})`, icon: <Radio className="h-5 w-5" />, go: onIcsSupport },
+    { id: 'weather', label: language === 'es' ? 'Clima' : 'Weather', icon: <CloudRain className="h-5 w-5" />, go: onCycleWeather }]),
   ];
 
   return (
@@ -224,6 +226,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           <button type="button" onClick={onContextAction} className="pointer-events-auto flex min-h-14 max-w-[62vw] items-center gap-2 rounded-xl border-2 border-[#fdba74] bg-[#e85d04] px-4 py-2 text-left text-base font-bold leading-tight text-white transition-transform active:scale-95">
             {hud.contextualPrompt.action === 'report' ? <Radio className="h-5 w-5 shrink-0" /> : hud.contextualPrompt.action === 'mark' ? <SprayCan className="h-5 w-5 shrink-0" /> : hud.contextualPrompt.action === 'confirm' ? <Volume2 className="h-5 w-5 shrink-0" /> : <Navigation className="h-5 w-5 shrink-0" />}
             {hud.contextualPrompt.label}
+          </button>
+        )}
+        {!more && hud.contextualPrompt?.alt && (
+          <button type="button" onClick={onDeny} className="pointer-events-auto flex min-h-14 max-w-[62vw] items-center gap-2 rounded-xl border-2 border-white/60 bg-[#0c1015]/90 px-4 py-2 text-left text-base font-bold leading-tight text-white transition-transform active:scale-95">
+            <X className="h-5 w-5 shrink-0" />{hud.contextualPrompt.alt.label}
           </button>
         )}
         <div className="pointer-events-auto flex items-center gap-3">

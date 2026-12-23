@@ -45,6 +45,7 @@ interface MissionHUDProps {
   onRotateLook: (dx: number, dy: number) => void;
   onToggleCrouch: () => void;
   onContextAction: () => void;
+  onDeny: () => void;
   onPhone: () => void;
   onDrone: () => void;
   onClimb: (v: number) => void;
@@ -80,6 +81,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
   onRotateLook,
   onToggleCrouch,
   onContextAction,
+  onDeny,
   onPhone,
   onDrone,
   onClimb,
@@ -183,6 +185,18 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
             )}
             <span className="flex min-w-0 max-w-[46vw] items-center px-2.5 py-1.5 text-[15px] font-semibold leading-tight sm:max-w-md" aria-live="polite">{hud.next}</span>
           </div>
+          {hud.level && (
+            <span className="flex items-center gap-2 rounded bg-[#0c1015]/80 px-2.5 py-1 text-[13px] font-semibold text-stone-100 tabular-nums">
+              {language === 'es' ? 'Nivel' : 'Level'} {hud.level.id}{hud.level.stages > 1 ? `, ${txt.lvSearchOf.replace('{s}', String(hud.level.stage)).replace('{t}', String(hud.level.stages)).toLowerCase()}` : ''}
+              {hud.level.leftSec !== null && <span className={hud.level.leftSec < 120 ? 'text-red-300' : 'text-[#fdba74]'}>{formatTime(hud.level.leftSec)}</span>}
+            </span>
+          )}
+          {hud.level?.lesson && (
+            <p className="max-w-[min(300px,62vw)] rounded-lg border-l-4 border-sky-400 bg-[#0c1015]/90 px-3 py-2 text-[15px] leading-snug text-white" aria-live="polite">
+              {hud.level.lesson.text}
+              <span className="mt-1 block text-xs text-sky-200">{txt.lvSource}: {hud.level.lesson.source}</span>
+            </p>
+          )}
           {(hud.k9HeatStress > 66 || hud.k9Stamina < 34) && hud.k9State !== 'hydrating' && (
             <button type="button" onClick={() => onCommand('hydrate')} className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-300/60 bg-[#0c1015]/85 px-3 text-sm font-semibold text-sky-200">
               <Droplets className="h-4 w-4" />{txt.cmdHydrate}
@@ -297,9 +311,16 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
 
       {/* Contextual Interact Prompt */}
       {hud.contextualPrompt && !isDrone && !touchMode && (
-        <button type="button" onClick={onContextAction} className={`pointer-events-auto fixed left-1/2 flex -translate-x-1/2 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border border-[#fb923c] bg-[#e85d04]/92 px-4 py-2.5 text-base font-semibold text-white hover:bg-[#f26a1b] ${dockOpen ? 'bottom-[190px]' : 'bottom-[92px]'}`}>
+        <div className={`fixed left-1/2 flex -translate-x-1/2 gap-2 ${dockOpen ? 'bottom-[190px]' : 'bottom-[92px]'}`}>
+        <button type="button" onClick={onContextAction} className={`pointer-events-auto flex cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border border-[#fb923c] bg-[#e85d04]/92 px-4 py-2.5 text-base font-semibold text-white hover:bg-[#f26a1b]`}>
           <span className="rounded bg-black/35 px-2 py-0.5 font-mono text-sm">{hud.contextualPrompt.key}</span>{hud.contextualPrompt.label}
         </button>
+        {hud.contextualPrompt.alt && (
+          <button type="button" onClick={onDeny} className="pointer-events-auto flex cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border border-white/50 bg-[#0c1015]/92 px-4 py-2.5 text-base font-semibold text-white hover:border-white">
+            <span className="rounded bg-white/15 px-2 py-0.5 font-mono text-sm">Z</span>{hud.contextualPrompt.alt.label}
+          </button>
+        )}
+        </div>
       )}
 
       {/* Radio / Dispatch Status Line with Real USAR Specialist Portrait */}
@@ -342,6 +363,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
           onRotateLook={onRotateLook}
           onToggleCrouch={onToggleCrouch}
           onContextAction={onContextAction}
+          onDeny={onDeny}
           onCommand={onCommand}
           onToggleHeadlamp={onToggleHeadlamp}
           onWindCheck={onWindCheck}

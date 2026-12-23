@@ -1,4 +1,5 @@
 import type { BriefView, CommandPanel, ExtractionState, PhoneView } from './ops';
+import type { LevelHud, SearchResult } from './levels';
 
 export type Language = 'es' | 'en';
 
@@ -168,8 +169,10 @@ export interface WeatherSpec {
 export interface ContextualPrompt {
   key: string;
   label: string;
-  action: 'mark' | 'confirm' | 'false_dismiss' | 'report' | 'none' | 'send' | 'go' | 'dog' | 'panel' | 'base' | 'brace';
+  action: 'mark' | 'confirm' | 'false_dismiss' | 'report' | 'none' | 'send' | 'go' | 'dog' | 'panel' | 'base' | 'brace' | 'wind' | 'recall' | 'deny';
   targetId?: string;
+  /** A second answer, when the call is the handler's to make. */
+  alt?: { label: string; action: 'deny' };
 }
 
 export interface HudSnapshot {
@@ -186,6 +189,7 @@ export interface HudSnapshot {
   panel: CommandPanel | null;
   area: { code: string; name: string; covered: number; result: 'none' | 'found' | 'clear'; distanceM: number; relBearingDeg: number; inside: boolean } | null;
   phone: PhoneView | null;
+  level: LevelHud | null;
   /** One line on what comes next, in the handler's words. */
   next: string;
   brief: BriefView | null;
@@ -270,4 +274,6 @@ export interface MissionDebrief {
   overallScore: number;     // 0..100
   grade: 'A+' | 'A' | 'B' | 'C';
   completedAt: string;
+  /** Set while a level is being played. */
+  search: SearchResult | null;
 }

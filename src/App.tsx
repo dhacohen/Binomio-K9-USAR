@@ -10,7 +10,10 @@ import { DebriefOverlay } from './components/DebriefOverlay';
 import { BriefScene } from './components/BriefScene';
 import { HandlerPhone } from './components/HandlerPhone';
 import { RadioDialog } from './components/RadioDialog';
+import { LevelResult } from './components/LevelResult';
+import { LevelsPanel } from './components/LevelsPanel';
 import { MissionHUD } from './components/MissionHUD';
+import { judge, LevelId, LevelProgress, LevelRun, loadLevels, planLevel, saveLevels } from './game/levels';
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
 import { SARGameEngine } from './game/engine';
 import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
@@ -56,6 +59,12 @@ export default function App() {
   const [debrief, setDebrief] = useState<MissionDebrief | null>(null);
   const [records, setRecords] = useState<RecordsMap>(() => loadRecords());
   const [contextLost, setContextLost] = useState(false);
+  const [menuTab, setMenuTab] = useState<'levels' | 'free'>('levels');
+  const [progress, setProgress] = useState<LevelProgress>(() => loadLevels());
+  /** The level on screen; kept in a ref too because the engine reports back outside of React. */
+  const [run, setRunState] = useState<LevelRun | null>(null);
+  const runRef = useRef<LevelRun | null>(null);
+  const setRun = (r: LevelRun | null) => { runRef.current = r; setRunState(r); };
 
   useEffect(() => {
     const container = mountRef.current;
@@ -66,6 +75,18 @@ export default function App() {
         setHud(snapshot);
       },
       onMissionComplete: (report) => {
+        const cur = runRef.current;
+        if (cur && report.search) {
+          const next: LevelRun = { ...cur, results: [...cur.results, report.search] };
+          setRun(next);
+          const done = next.results.length >= next.plans.length, passed = done && judge(next.level, next.results, 'es').passed;
+          setProgress((p) => {
+            const q: LevelProgress = { passed: passed ? { ...p.passed, [next.level]: new Date().toISOString() } : p.passed, run: done ? null : next };
+            saveLevels(q);
+            return q;
+          });
+          return;
+        }
         setRecords(saveRecord(report.scenarioId, report.overallScore));
         setDebrief(report);
       },
@@ -138,7 +159,31 @@ export default function App() {
 
   const handleStart = () => {
     setDebrief(null);
+    const cur = runRef.current;
+    if (cur) { startSearch(cur); return; }
     engineRef.current?.startMission();
+  };
+
+  /** Plays the next search of a level; the dog brings its tiredness when two run back to back. */
+  const startSearch = (r: LevelRun) => {
+    const engine = engineRef.current, plan = r.plans[r.results.length], last = r.results[r.results.length - 1];
+    if (!engine || !plan) return;
+    setRun(r);
+    engine.setStage(plan, last ? { stamina: last.stamina, heat: last.heat } : null);
+    engine.startMission();
+  };
+
+  const startLevel = (id: LevelId) => startSearch({ level: id, plans: planLevel(id), results: [] });
+
+  const leaveLevel = () => {
+    setRun(null);
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setStage(null);
+    engine.returnToBriefing();
+    engine.showScenario(scenarioId, weatherId, dynamicWeather);
+    engine.setTeamLevel(teamLevel);
+    engine.setDeploymentZone(deploymentZoneId);
   };
 
   const handleCommand = (cmd: K9Command) => {
@@ -200,6 +245,9 @@ export default function App() {
           onDynamicWeatherChange={handleDynamicWeatherChange}
           onToggleMute={handleToggleMute}
           onStart={handleStart}
+          tab={menuTab}
+          onTab={setMenuTab}
+          levels={<LevelsPanel language={language} progress={progress} breedId={breedId} onBreed={handleBreedChange} onStart={startLevel} onResume={() => progress.run && startSearch(progress.run)} />}
         />
       )}
 
@@ -225,6 +273,7 @@ export default function App() {
           onRotateLook={(dx, dy) => engineRef.current?.rotateLookBy(dx, dy)}
           onToggleCrouch={() => engineRef.current?.toggleCrouch()}
           onContextAction={() => engineRef.current?.triggerContextAction()}
+          onDeny={() => engineRef.current?.denyAlert()}
           onPhone={() => engineRef.current?.openPhone('orders')}
           onDrone={() => engineRef.current?.toggleDrone()}
           onClimb={(v) => engineRef.current?.setClimb(v)}
@@ -280,16 +329,20 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => engineRef.current?.returnToBriefing()}
+              onClick={() => (run ? leaveLevel() : engineRef.current?.returnToBriefing())}
               className="rounded border border-white/12 bg-transparent px-4 py-2 text-sm text-stone-300 hover:text-white cursor-pointer"
             >
-              {txt.changeSetup}
+              {run ? txt.lvBack : txt.changeSetup}
             </button>
           </div>
         </div>
       )}
 
-      {phase === 'debrief' && debrief && (
+      {phase === 'debrief' && run && run.results.length > 0 && (
+        <LevelResult language={language} run={run} onNextSearch={() => startSearch(run)} onAgain={() => startLevel(run.level)} onLevel={startLevel} onBack={leaveLevel} />
+      )}
+
+      {phase === 'debrief' && !run && debrief && (
         <DebriefOverlay
           language={language}
           debrief={debrief}

@@ -214,7 +214,7 @@ export class K9Brain {
       ['quarter', 2],
       ['edges', this.mood === 'edges' ? 0.3 : 1],
       ['check', 0.4 * stopOk],
-      ['vent', 0.6 * stopOk * (b.y > 0.5 ? 1.8 : 1)],
+      ['vent', 0.45 * stopOk * (b.y > 0.5 ? 1.8 : 1)],
       ['poke', room < 1.2 && this.mood !== 'poke' ? 0.9 : 0.12],
       ['circle', room > 1.1 && this.mood !== 'circle' ? 0.24 : 0],
       ['glance', 0.24 * stopOk * (dH > 4 ? 1.5 : 0.5)],
@@ -261,11 +261,11 @@ export class K9Brain {
       if (!f.reachable(x, z, y)) { const g = f.nearest(x, z, y, 0.8); if (g < 0) continue; const p = f.point(g); x = p.x; z = p.z; y = p.y; }
       const room = f.roomAt(x, z, y);
       let seen = 0;
-      for (let k = 1; k <= 3; k++) { const t = this.visited.get(this.key(b.x + (dx * k) / 3, b.z + (dz * k) / 3)); if (t !== undefined) seen += Math.max(0, 1 - (this.clock - t) / 120); }
+      for (let k = 1; k <= 3; k++) { const t = this.visited.get(this.key(b.x + (dx * k) / 3, b.z + (dz * k) / 3)); if (t !== undefined) seen += Math.max(0, 1 - (this.clock - t) / 300); }
       const cross = Math.abs((dx * wz - dz * wx) / d), turn = Math.abs(wrap(Math.atan2(dx, dz) - b.yaw)) / Math.PI;
       const ahead = ((x - i.handlerX) * fx + (z - i.handlerZ) * fz) / i.range;
       const mid = (R[0] + R[1]) / 2;
-      let s = -seen * 1.2 + cross * (m === 'quarter' ? 0.8 : 0.25) - turn * (m === 'range' ? 1 : 0.5) + ahead * 0.5 - Math.abs(d - mid) * 0.06 + Math.random() * 0.45;
+      let s = -seen * 1.7 + cross * (m === 'quarter' ? 0.8 : 0.25) - turn * (m === 'range' ? 1 : 0.5) + ahead * 0.5 - Math.abs(d - mid) * 0.06 + Math.random() * 0.45;
       if (m === 'edges' || m === 'poke') s += room < 0.5 ? 0.9 : room < 1 ? 0.35 : -0.5;
       else s += Math.min(room, 1) * 0.25;
       if (s > best) { best = s; bx = x; bz = z; }

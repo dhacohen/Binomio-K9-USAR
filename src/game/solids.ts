@@ -424,10 +424,10 @@ export class SolidField {
     return y + 9;
   }
 
-  public shun(x: number, z: number, y: number): void {
-    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+  public shun(x: number, z: number, y: number, r = 2, by = 1): void {
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
       const i = this.node(x + dx * CS, z + dz * CS, y);
-      if (i >= 0 && this.room[i] < 4 && this.bad[i] < 4) this.bad[i]++;
+      if (i >= 0 && this.room[i] < 4 && this.bad[i] < 4) this.bad[i] = Math.min(4, this.bad[i] + by);
     }
   }
 

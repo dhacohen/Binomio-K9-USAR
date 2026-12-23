@@ -168,6 +168,11 @@ export class K9Body {
   private pressed = 0;
   private markX = 0;
   private again = 0;
+  /** Set when the dog has been milling about in one corner: whoever picks its goals should pick another one. */
+  public fedUp = false;
+  private campT = 0;
+  private campX = 0;
+  private campZ = 0;
   private sinceOut = 99;
   private outX = 0;
   private outZ = 0;
@@ -189,7 +194,7 @@ export class K9Body {
 
   /** In a corner where it can neither go on nor turn round: finds the sequence of steps and turns that frees it. */
   private wayOut(): Array<[number, number, number]> {
-    const S = 0.08, A = 16, R = 24, W = 2 * R + 1, f = this.field;
+    const S = 0.08, A = 16, R = this.again > 1 ? 32 : 24, W = 2 * R + 1, f = this.field;
     // Where the route opens up again, if that is close: threads the gap instead of giving up on it
     let tx = NaN, tz = NaN;
     if (!this.again) for (let k = this.at; k < this.path.length; k++) {
@@ -213,7 +218,7 @@ export class K9Body {
       if (Math.floor(cost[i] * 4) !== b) continue;
       const [x, z, yaw] = at(i), sn = Math.sin(yaw), cs = Math.cos(yaw), good = f.fits(x, z, h[i], sn, cs, this.len, true);
       if (good && Math.hypot(x - tx, z - tz) < 0.2) return trail(i);
-      if (good && open < 0 && f.roomAt(x, z, h[i]) >= 0.45 && f.free(x, z, h[i], sn, cs, 1.3) >= 1.25 && Math.hypot(x - this.x, z - this.z) > 0.3 + this.again * 0.3) {
+      if (good && open < 0 && f.roomAt(x, z, h[i]) >= 0.45 && f.reachable(x, z, h[i]) && f.free(x, z, h[i], sn, cs, 1.3) >= 1.25 && Math.hypot(x - this.x, z - this.z) > 0.3 + this.again * 0.3) {
         open = i;
         if (tx !== tx) break;
       }
@@ -306,6 +311,19 @@ export class K9Body {
       }
     } else { this.markT = 0; this.markX = this.x; this.markZ = this.z; }
     this.sinceOut += dt;
+    if (Math.hypot(this.x - this.campX, this.z - this.campZ) > 1.1) { this.campX = this.x; this.campZ = this.z; this.campT = 0; }
+    else if (want > 0.25 && (!this.path.length || this.left > 1.2)) this.campT += dt;
+    if (this.campT > 6) {
+      this.campT = 0;
+      this.fedUp = true;
+      this.again = 3;
+      this.sinceOut = 0; this.outX = this.x; this.outZ = this.z;
+      this.out = this.wayOut();
+      this.outAt = 0; this.stuck = 0; this.backing = 0;
+      this.field.shun(this.campX, this.campZ, this.y, 4, 4);
+      this.field.shun(this.x, this.z, this.y, 4, 4);
+      if (this.out.length) return;
+    }
     if (this.stuck > 0.95) {
       // Back in the same corner: this time it leaves for good before trying anything else
       this.again = this.sinceOut < 14 && Math.hypot(this.x - this.outX, this.z - this.outZ) < 1.3 ? Math.min(4, this.again + 1) : 0;

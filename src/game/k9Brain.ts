@@ -309,6 +309,14 @@ export class K9Brain {
       return { heading: b.avoid(b.yaw + this.circleDir * 0.6, 0.9), speed: i.walk * 1.35 * this.pace * drift, turn: 3, accel: 4 };
     }
 
+    if (b.fedUp) {
+      // Enough of this corner: off to work somewhere else
+      b.fedUp = false;
+      this.hasGoal = false;
+      this.hot = 0;
+      this.mood = 'range';
+      this.moodT = 6;
+    }
     let d = this.hasGoal ? Math.hypot(this.gx - b.x, this.gz - b.z) : 0;
     if (!this.hasGoal || d < 0.5 || b.stuck > 1.4) {
       if (this.mood === 'poke' && this.hasGoal && d < 0.6) {

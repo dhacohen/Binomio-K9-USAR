@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { occlude } from './occlusion';
 import { blend, box, capsule, ellipsoid, Field, limb, meshField, P3, smax, smin, tint } from './sdfMesh';
 
 /** Shared cloth, glove and hand modelling for the handler's own arms and the USAR team. */
@@ -47,6 +48,7 @@ export function clothMaterial(o: ClothOptions = {}): THREE.MeshStandardMaterial 
     uRect: { value: new THREE.Vector4(...(o.decal?.rect ?? [0, 0, 1, 1])) },
   };
   m.onBeforeCompile = (s) => {
+    occlude(s as never);
     Object.assign(s.uniforms, own);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vOP; varying vec3 vON;')

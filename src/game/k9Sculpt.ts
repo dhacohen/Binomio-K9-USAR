@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { occlude } from './occlusion';
 import { BreedSpec } from './types';
 
 /**
@@ -857,6 +858,7 @@ export function createFurMaterial(shells: number, isShell: boolean, uniforms: Fu
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.75 });
   if (isShell) mat.side = THREE.FrontSide;
   mat.onBeforeCompile = (s) => {
+    occlude(s as never);
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace(

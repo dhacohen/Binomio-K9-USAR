@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { occlude } from './occlusion';
+import { buildShard } from './rubble';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { worldUniforms } from './surfaces';
+import { applyPacked, SurfaceMaps, worldUniforms } from './surfaces';
 
 type Rand = () => number;
 type Disposable = { dispose: () => void };
@@ -24,6 +26,7 @@ function lcg(seed: number): Rand {
 /** Foliage sways a little with the live wind; roots stay put. */
 function addSway(mat: THREE.MeshStandardMaterial, amount: number): void {
   mat.onBeforeCompile = (s) => {
+    occlude(s as never);
     s.uniforms.uTime = worldUniforms.uTime;
     s.uniforms.uWind = worldUniforms.uWind;
     // Leaves are lit as one soft volume: both sides of a card share its normal
@@ -75,7 +78,7 @@ function leafTexture(): THREE.CanvasTexture {
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 112;
       const x = 128 + Math.cos(a) * d, y = 122 + Math.sin(a) * d * 0.92;
       const l = 62 + r() * 70, w = r();
-      g.fillStyle = `rgb(${l * (0.66 + w * 0.22)},${l * 0.98},${l * (0.42 + w * 0.12)})`;
+      g.fillStyle = `rgb(${l * (0.78 + w * 0.2)},${l * 0.94},${l * (0.5 + w * 0.12)})`;
       g.save();
       g.translate(x, y);
       g.rotate(r() * Math.PI * 2);
@@ -160,26 +163,26 @@ export function buildTrees(kind: 'broadleaf' | 'pine', at: TreePlacement[], rand
         }
       }
     } else {
-      const H = 6.6 + v;
-      const t = new THREE.CylinderGeometry(0.1, 0.24, H * 0.72, 8);
-      t.translate(0, H * 0.36, 0);
+      const H = 6.2 + v * 1.1;
+      const t = new THREE.CylinderGeometry(0.11, 0.25, H * 0.5, 9, 3);
+      t.translate(0, H * 0.25, 0);
+      const tp = t.attributes.position;
+      for (let q = 0; q < tp.count; q++) { const y = tp.getY(q); tp.setX(q, tp.getX(q) + Math.sin(y * 0.9 + v * 2) * 0.12); tp.setZ(q, tp.getZ(q) + Math.cos(y * 0.7 + v) * 0.08); }
       wood.push(t);
-      for (let i = 0; i < 6; i++) {
-        const b = new THREE.CylinderGeometry(0.025, 0.075, 2.3, 5);
-        b.translate(0, 1.15, 0);
-        b.rotateZ(0.5 + r() * 0.5);
-        b.rotateY((i / 6) * Math.PI * 2 + r());
-        b.translate(0, H * (0.42 + r() * 0.24), 0);
+      // Every limb carries its own mass of leaves, with sky showing between them
+      const limbs = 8 + v;
+      for (let i = 0; i < limbs; i++) {
+        const top = i === 0, a = (i / limbs) * Math.PI * 2 * 1.62 + r(), lean = top ? 0.1 : 0.45 + r() * 0.55, L = top ? H * 0.5 : 1.7 + r() * 1.5, y0 = H * (0.36 + 0.14 * r());
+        const b = new THREE.CylinderGeometry(0.022, 0.08, L, 5);
+        b.translate(0, L / 2, 0); b.rotateZ(-lean); b.rotateY(-a); b.translate(0, y0, 0);
         wood.push(b);
-      }
-      for (let i = 0; i < 72; i++) {
-        const s = 1.15 + r() * 0.85;
-        const c = new THREE.PlaneGeometry(s, s);
-        const u = r() * 2 - 1, a = r() * Math.PI * 2, rr = 0.55 + 0.45 * Math.sqrt(r()), q = Math.sqrt(1 - u * u);
-        c.rotateX((r() - 0.5) * 1.6);
-        c.rotateY(r() * Math.PI * 2);
-        c.translate(Math.cos(a) * q * 1.75 * rr, H * 0.76 + u * 2.35 * rr, Math.sin(a) * q * 1.75 * rr);
-        cards.push(c);
+        const cx = Math.cos(a) * Math.sin(lean) * L, cy = y0 + Math.cos(lean) * L, cz = Math.sin(a) * Math.sin(lean) * L, R = 0.75 + r() * 0.5;
+        for (let k = 0; k < 11; k++) {
+          const s = 0.95 + r() * 0.6, c = new THREE.PlaneGeometry(s, s), u = r() * 1.7 - 0.85, h = r() * Math.PI * 2, q = Math.sqrt(1 - u * u) * R * (0.5 + r() * 0.5);
+          c.rotateX((r() - 0.5) * 1.9); c.rotateY(r() * Math.PI * 2);
+          c.translate(cx + Math.cos(h) * q, cy + u * R * 0.72, cz + Math.sin(h) * q);
+          cards.push(c);
+        }
       }
     }
     const lg = mergeGeometries(cards)!;
@@ -266,28 +269,6 @@ export function buildGrass(
   return im;
 }
 
-/** Sharp broken shard: a subdivided block cut by random planes, flat shaded. */
-function shardGeometry(seed: number, sx: number, sy: number, sz: number, detail = 1): THREE.BufferGeometry {
-  const r = lcg(seed * 7919 + 13);
-  const g = new THREE.IcosahedronGeometry(1, detail);
-  const p = g.attributes.position;
-  const planes: Array<[THREE.Vector3, number]> = [];
-  for (let i = 0; i < 9; i++) planes.push([new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(), 0.45 + r() * 0.35]);
-  // Two parallel faces remain, as in a broken slab
-  planes.push([new THREE.Vector3(0, 1, 0), 0.5], [new THREE.Vector3(0, -1, 0), 0.5]);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.set(p.getX(i), p.getY(i), p.getZ(i)).multiplyScalar(1.3);
-    for (const [n, d] of planes) {
-      const k = v.dot(n) - d;
-      if (k > 0) v.addScaledVector(n, -k);
-    }
-    p.setXYZ(i, v.x * sx, v.y * sy, v.z * sz);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
 /** Large angular rock: many cleavage planes with eroded edges, no two faces alike. */
 export function buildBoulderGeometry(seed: number): THREE.BufferGeometry {
   const r = lcg(seed * 4391 + 77);
@@ -316,11 +297,11 @@ export interface RubbleHeap { x: number; z: number; r: number }
 /** Thousands of fragments from fist-size to furniture-size, denser around every collapse. */
 export function buildDebris(
   density: number, heaps: RubbleHeap[], radius: number, clear: Array<[number, number, number]>,
-  height: (x: number, z: number) => number, mat: THREE.Material, brickTint: number | null, rand: Rand, disposables: Disposable[]
+  height: (x: number, z: number) => number, mat: THREE.Material, brickTint: number | null, rand: Rand, disposables: Disposable[], top?: (x: number, z: number) => number
 ): THREE.Group {
   const out = new THREE.Group();
   const shapes = [
-    shardGeometry(1, 1, 0.55, 0.8), shardGeometry(2, 1, 0.32, 0.9, 0), shardGeometry(3, 0.8, 0.7, 0.7), shardGeometry(4, 1.2, 0.26, 0.6, 0),
+    buildShard(1, 1, 0.55, 0.8), buildShard(2, 1, 0.3, 0.9), buildShard(3, 0.8, 0.7, 0.7), buildShard(4, 1.2, 0.24, 0.6), buildShard(5, 1.0, 0.42, 0.62), buildShard(6, 0.9, 0.5, 0.9),
   ];
   const d = new THREE.Object3D(), c = new THREE.Color();
   const place = (): [number, number, number] | null => {
@@ -341,14 +322,14 @@ export function buildDebris(
   };
   for (const [kind, g] of shapes.entries()) {
     // Flat flakes lie flat, half set into the ground, instead of balancing on a corner
-    const flat = kind === 1 || kind === 3;
-    const n = Math.round(620 * density);
+    const flat = kind === 1 || kind === 3, small = kind > 3;
+    const n = Math.round((small ? 1500 : 620) * density);
     const im = new THREE.InstancedMesh(g, mat, n);
     let k = 0;
     for (let i = 0; i < n * 2 && k < n; i++) {
       const p = place();
       if (!p) continue;
-      const s = 0.028 + Math.pow(rand(), 3.6) * (0.3 + p[2] * 0.7);
+      const s = small ? 0.012 + rand() * rand() * 0.05 : 0.028 + Math.pow(rand(), 3.6) * (0.3 + p[2] * 0.7);
       d.position.set(p[0], height(p[0], p[1]) + s * (flat ? -0.01 : 0.1), p[1]);
       const tilt = flat ? 0.24 : 0.9;
       d.rotation.set((rand() - 0.5) * tilt, rand() * Math.PI * 2, (rand() - 0.5) * tilt);
@@ -359,11 +340,38 @@ export function buildDebris(
       im.setColorAt(k++, c.setRGB(b, b * (0.97 + rand() * 0.04), b * (0.92 + rand() * 0.08)));
     }
     im.count = k;
-    im.castShadow = density > 0.8;
+    im.castShadow = density > 0.8 && !small;
     im.receiveShadow = true;
     im.computeBoundingSphere();
     out.add(im);
     disposables.push(g, im);
+  }
+  // Talus: pieces up to forearm size piled on and around every collapse, half buried in each other
+  if (heaps.length) {
+    const kinds = [shapes[0], shapes[2], shapes[5]], per = Math.round(170 * density);
+    kinds.forEach((g, kind) => {
+      const im = new THREE.InstancedMesh(g, mat, per * heaps.length);
+      let k = 0;
+      for (const h of heaps) for (let i = 0; i < per; i++) {
+        const a = rand() * Math.PI * 2, t = Math.pow(rand(), 0.55) * 1.3, q = h.r * t, x = h.x + Math.cos(a) * q, z = h.z + Math.sin(a) * q;
+        if (Math.hypot(x, z) > radius + 24 || clear.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr * 1.25)) continue;
+        const s = (0.05 + Math.pow(rand(), 2.1) * 0.21) * (1.1 - t * 0.45), y = (top ? top(x, z) : height(x, z));
+        d.position.set(x, y + s * (0.02 + rand() * 0.22), z);
+        d.rotation.set((rand() - 0.5) * 1.1, rand() * Math.PI * 2, (rand() - 0.5) * 1.1);
+        d.scale.set(s, s * (0.7 + rand() * 0.6), s);
+        d.updateMatrix();
+        im.setMatrixAt(k, d.matrix);
+        const b = 0.74 + rand() * 0.42, w = brickTint !== null && kind === 1 && rand() < 0.22;
+        im.setColorAt(k++, w ? c.setHex(brickTint!).multiplyScalar(0.9 + rand() * 0.5) : c.setRGB(b, b * 0.99, b * (0.94 + rand() * 0.06)));
+      }
+      im.count = k;
+      im.userData.soft = true;
+      im.castShadow = density > 0.8;
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      out.add(im);
+      disposables.push(im);
+    });
   }
   if (brickTint !== null) {
     const g = new THREE.BoxGeometry(0.22, 0.07, 0.11);
@@ -426,79 +434,10 @@ export function buildHeapGeometry(heaps: RubbleHeap[], heightOf: (x: number, z: 
   return m;
 }
 
-function facadeTexture(seed: number, tone: string): THREE.CanvasTexture {
-  return canvasTexture(512, 512, (g) => {
-    const r = lcg(seed);
-    g.fillStyle = tone;
-    g.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = r() > 0.5 ? 'rgba(255,248,235,0.05)' : 'rgba(30,26,22,0.06)';
-      g.fillRect(r() * 512, r() * 512, 20 + r() * 90, 10 + r() * 90);
-    }
-    const cols = 4, rows = 4, cw = 512 / cols, rh = 512 / rows;
-    for (let y = 0; y < rows; y++) {
-      g.fillStyle = 'rgba(40,36,32,0.42)';
-      g.fillRect(0, y * rh + rh - 13, 512, 4);
-      g.fillStyle = 'rgba(230,222,208,0.25)';
-      g.fillRect(0, y * rh + rh - 9, 512, 9);
-      for (let x = 0; x < cols; x++) {
-        const px = x * cw + 22, py = y * rh + 24, w = cw - 44, h = rh - 58;
-        const kind = r();
-        if (kind < 0.16) {
-          // Wall blown out: dark room with hanging slab edge
-          g.fillStyle = '#17140f';
-          g.beginPath();
-          g.moveTo(px - 14, py - 10 + r() * 10);
-          for (let k = 0; k < 9; k++) g.lineTo(px - 14 + (k / 8) * (w + 28), py - 12 + r() * 14);
-          for (let k = 8; k >= 0; k--) g.lineTo(px - 14 + (k / 8) * (w + 28), py + h + 14 - r() * 16);
-          g.fill();
-          g.fillStyle = 'rgba(120,108,92,0.5)';
-          g.fillRect(px + 6, py + h * 0.45, w * 0.35, h * 0.5);
-          continue;
-        }
-        g.fillStyle = '#c9c0b0';
-        g.fillRect(px - 5, py - 5, w + 10, h + 10);
-        const gr = g.createLinearGradient(px, py, px + w, py + h);
-        const dk = kind < 0.6;
-        gr.addColorStop(0, dk ? '#1b1d1f' : '#5f6d78');
-        gr.addColorStop(1, dk ? '#0f1011' : '#2a3239');
-        g.fillStyle = gr;
-        g.fillRect(px, py, w, h);
-        g.fillStyle = '#a59c8c';
-        g.fillRect(px + w / 2 - 2, py, 4, h);
-        g.fillRect(px, py + h * 0.38, w, 3);
-        if (kind > 0.82) { g.fillStyle = 'rgba(196,186,166,0.75)'; g.fillRect(px + 2, py + 2, w * 0.45, h * (0.4 + r() * 0.5)); }
-        if (kind > 0.5 && kind < 0.72) {
-          // Balcony
-          g.fillStyle = 'rgba(20,18,16,0.45)';
-          g.fillRect(px - 12, py + h * 0.62, w + 24, h * 0.5);
-          g.fillStyle = '#9c9384';
-          g.fillRect(px - 14, py + h * 0.58, w + 28, h * 0.4);
-        }
-        // Soot and rain streaks below openings
-        const st = g.createLinearGradient(0, py + h, 0, py + h + 46);
-        st.addColorStop(0, 'rgba(34,29,24,0.4)');
-        st.addColorStop(1, 'rgba(34,29,24,0)');
-        g.fillStyle = st;
-        g.fillRect(px + r() * 8, py + h + 4, w - 10, 46);
-      }
-    }
-    g.strokeStyle = 'rgba(24,20,16,0.6)';
-    for (let i = 0; i < 9; i++) {
-      let x = r() * 512, y = r() * 512;
-      g.lineWidth = 1 + r() * 2;
-      g.beginPath();
-      g.moveTo(x, y);
-      for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 46; y += r() * 30; g.lineTo(x, y); }
-      g.stroke();
-    }
-  });
-}
-
 /** Damaged apartment blocks around the sector: real window bays, broken crowns, tilted and pancaked floors. */
-export function buildCityBlocks(count: number, height: (x: number, z: number) => number, rand: Rand, roof: THREE.Material, disposables: Disposable[]): THREE.Group {
+export function buildCityBlocks(count: number, height: (x: number, z: number) => number, rand: Rand, roof: THREE.Material, face: SurfaceMaps, disposables: Disposable[], feet: RubbleHeap[] = []): THREE.Group {
   const out = new THREE.Group();
-  const tones = ['#a39a8a', '#b3a48c', '#8f8d86'];
+  const tones = [0xf2ece2, 0xe8cfae, 0xc9d0cf];
   const batches: THREE.BufferGeometry[][] = tones.map(() => []);
   const slabs: THREE.BufferGeometry[] = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -512,6 +451,9 @@ export function buildCityBlocks(count: number, height: (x: number, z: number) =>
     e.set((rand() - 0.5) * 0.04, -ang + Math.PI / 2 + (rand() - 0.5) * 0.35, lean);
     q.setFromEuler(e);
     m.compose(new THREE.Vector3(x, height(x, z) - 0.6 - Math.abs(lean) * w * 0.4, z), q, new THREE.Vector3(1, 1, 1));
+    // What fell off lies at its foot, on the side of the street
+    const foot = dist - d / 2 - 1.2;
+    for (let k = 0; k < 2; k++) { const b = ang + ((k ? 1 : -1) * w * (0.18 + rand() * 0.14)) / foot; feet.push({ x: Math.cos(b) * foot, z: Math.sin(b) * foot, r: 3.4 + rand() * 2.6 }); }
     // Each bay column loses a different number of storeys: a broken skyline, not a clean box
     const tone = Math.floor(rand() * 3);
     for (let b = 0; b < bays; b++) {
@@ -519,11 +461,11 @@ export function buildCityBlocks(count: number, height: (x: number, z: number) =>
       const h = Math.max(1, floors - cut) * fh + rand() * 0.7;
       const g = new THREE.BoxGeometry(3.3, h, d);
       const uv = g.attributes.uv, nor = g.attributes.normal;
-      const o = Math.floor(rand() * 4) / 4;
+      const o = Math.floor(rand() * 4) / 4, up = Math.floor(rand() * 4) / 4;
       for (let k = 0; k < uv.count; k++) {
         const side = Math.abs(nor.getX(k)) > 0.5;
         if (Math.abs(nor.getY(k)) > 0.5) uv.setXY(k, 0.01, 0.99);
-        else uv.setXY(k, (side ? uv.getX(k) * deep : uv.getX(k)) * 0.25 + o + b * 0.25, (uv.getY(k) * h) / (fh * 4));
+        else uv.setXY(k, (side ? uv.getX(k) * deep : uv.getX(k)) * 0.25 + o + b * 0.25, (uv.getY(k) * h) / (fh * 4) + up);
       }
       g.translate((b - (bays - 1) / 2) * 3.3, h / 2, 0);
       g.applyMatrix4(m);
@@ -540,14 +482,12 @@ export function buildCityBlocks(count: number, height: (x: number, z: number) =>
   }
   tones.forEach((t, i) => {
     if (!batches[i].length) return;
-    const tex = facadeTexture(101 + i * 57, t);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+    const mat = applyPacked(new THREE.MeshStandardMaterial({ color: t, roughness: 1, metalness: 0 }), face, 1.2);
     const g = mergeGeometries(batches[i])!;
     batches[i].forEach((b) => b.dispose());
     const mesh = new THREE.Mesh(g, mat);
     out.add(mesh);
-    disposables.push(tex, mat, g);
+    disposables.push(mat, g);
   });
   const sg = mergeGeometries(slabs)!;
   slabs.forEach((s) => s.dispose());

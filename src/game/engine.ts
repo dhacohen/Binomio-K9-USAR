@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TONE } from './tone';
 import { SARAudioEngine } from './audio';
 import { BREEDS, getDeploymentZones, SCENARIOS, UI_TEXT, USAR_TEAMS, WEATHER_ORDER, WEATHERS } from './data';
 import { HandlerFirstPersonRig } from './handlerView';
@@ -88,7 +89,7 @@ const HEMI_SHARE = 0.42;
 
 /** Cloud cover, how clearly the sun shows, and how much haze sits between the site and the horizon. */
 const SKY_LOOK: Record<WeatherId, { cover: number; sun: number; haze: number; key: number; env: number }> = {
-  clear_dust: { cover: 0.42, sun: 1, haze: 0.42, key: 2.3, env: 0.75 },
+  clear_dust: { cover: 0.42, sun: 1, haze: 0.42, key: 2.3, env: 0.95 },
   heavy_rain: { cover: 0.92, sun: 0.05, haze: 0.7, key: 0.75, env: 1.15 },
   dense_fog: { cover: 0.8, sun: 0.12, haze: 0.97, key: 0.8, env: 0.95 },
   alpine_snow: { cover: 0.74, sun: 0.3, haze: 0.72, key: 1, env: 0.85 },
@@ -362,7 +363,7 @@ export class SARGameEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = TONE;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;

@@ -193,7 +193,6 @@ export interface HudSnapshot {
   cameraMode: CameraViewMode;
   k9InVoid: boolean;
   k9Barking: boolean;
-  k9CamSignalPct: number;
   k9CamNightVision: boolean;
   // K9 telemetry
   k9State: K9BehaviorState;

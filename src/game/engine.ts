@@ -32,6 +32,13 @@ const _vecB = new THREE.Vector3();
 const _vecC = new THREE.Vector3();
 const _sunRight = new THREE.Vector3();
 const _sunUp = new THREE.Vector3();
+const _vecD = new THREE.Vector3();
+const _vecE = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _mat = new THREE.Matrix4();
+const _quatA = new THREE.Quaternion();
+/** Seconds from kneeling: buckles open, harness clear of the dog, harness on the belt. */
+const SEND_OPEN = 1.15, SEND_LIFT = 1.75, SEND_END = 2.2;
 const _colA = new THREE.Color();
 
 /** Image-based light from the sky already carries part of the ambient. */
@@ -211,6 +218,9 @@ export class SARGameEngine {
   private k9Compare: NavPoint | null = null;
   private k9Compared = 0;
   private k9ReactTimer = 0;
+  /** Taking the harness off, as part of the first send: the order that waits for it and how far along it is. */
+  private send: { cmd: K9Command; t: number; wait: number; ok: number; side: number } | null = null;
+  private k9ViewReady = false;
   private k9PinpointTimer = 0;
   private k9RewardTimer = 0;
   private k9BarksInBout = 0;
@@ -296,7 +306,7 @@ export class SARGameEngine {
     this.sky = new Sky(this.renderer);
     this.scene.add(this.sky.mesh);
 
-    // Cameras: Handler first-person + K9 harness-mounted wide-angle bodycam
+    // Cameras: Handler first-person + the dog's own eye level
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(68, aspect, 0.12, 240);
     this.scene.add(this.camera);
@@ -541,15 +551,15 @@ export class SARGameEngine {
 
   private rebuildK9(): void {
     if (this.k9) {
-      this.scene.remove(this.k9.root);
+      this.scene.remove(this.k9.root, this.k9.looseHarness);
       this.k9.dispose();
       this.k9 = null;
     }
     const scenario = SCENARIOS[this.scenarioId];
     const breed = BREEDS[this.breedId];
     this.k9 = new K9UnitModel(breed, scenario.teamCode, this.maxAnisotropy, this.k9Quality);
-    this.k9.setHarnessCamActive(this.cameraMode === 'k9_cam', this.k9CamIr);
-    this.scene.add(this.k9.root);
+    this.k9.looseHarness.visible = false;
+    this.scene.add(this.k9.root, this.k9.looseHarness);
     if (this.body) this.body.len = breed.lengthScale;
     this.syncK9();
   }
@@ -588,7 +598,8 @@ export class SARGameEngine {
     this.k9BarkBurstTimer = 0;
     this.cameraMode = 'handler';
     this.k9CamIr = false;
-    this.k9?.setHarnessCamActive(false, false);
+    this.k9ViewReady = false;
+    this.dressK9();
     this.syncK9();
 
     this.windFromDeg = scenario.windBaseDeg;
@@ -819,7 +830,7 @@ export class SARGameEngine {
     this.cameraMode = this.cameraMode === 'handler' ? 'k9_cam' : 'handler';
     const isK9 = this.cameraMode === 'k9_cam';
     if (isK9) this.trainingSteps.k9Cam = true;
-    this.k9.setHarnessCamActive(isK9, this.k9CamIr);
+    this.k9ViewReady = false;
     this.audio.playRadioConfirm(isK9);
     const txt = UI_TEXT[this.language];
     this.showRadio(isK9 ? txt.msgK9CamOn : txt.msgK9CamOff, 'neutral', 3.0);
@@ -831,7 +842,6 @@ export class SARGameEngine {
 
   public toggleK9CamIr(): void {
     this.k9CamIr = !this.k9CamIr;
-    this.k9?.setHarnessCamActive(this.cameraMode === 'k9_cam', this.k9CamIr);
     this.audio.playRadioConfirm(this.k9CamIr);
     this.emitHud();
   }
@@ -891,6 +901,20 @@ export class SARGameEngine {
       return;
     }
 
+    // A dog works bare: the first send starts with the handler taking the harness off
+    const sends = cmd === 'search' || cmd === 'fan_search' || cmd === 'direct';
+    if (sends && this.k9.wearsHarness) {
+      if (this.aftershockActive) return;
+      if (this.send) this.send.cmd = cmd;
+      else this.beginSend(cmd);
+      return;
+    }
+    if (this.send && cmd !== 'confirm') {
+      // Once the buckles are open the harness comes off anyway
+      if (this.send.t > 0) return;
+      this.send = null;
+    }
+
     if (cmd === 'search') {
       this.k9Command = 'search';
       this.k9State = 'searching';
@@ -920,6 +944,8 @@ export class SARGameEngine {
       this.k9HydrateTimer = 0;
       this.handlerRig.triggerGesture('cast');
       // Raycast center crosshair forward onto ground/rubble
+      this.camera.quaternion.setFromEuler(_euler.set(this.playerPitch, this.playerYaw, 0, 'YXZ'));
+      this.camera.updateMatrixWorld();
       this.raycaster.setFromCamera(_vecC.set(0, 0, 0) as unknown as THREE.Vector2, this.camera);
       const planeY = this.playerPos.y;
       const dir = this.raycaster.ray.direction;
@@ -1377,6 +1403,113 @@ export class SARGameEngine {
     this.audio.updateAmbience(this.windSpeedMs, isRain, this.elapsedTotal);
   }
 
+  private dressK9(): void {
+    this.send = null;
+    this.sendView = 0;
+    if (!this.k9) return;
+    this.k9.setHarness(true);
+    this.k9.looseHarness.visible = false;
+    this.handlerRig.reach(0, _vecA, _vecB);
+  }
+
+  private beginSend(cmd: K9Command): void {
+    this.send = { cmd, t: 0, wait: 0, ok: 0, side: 1 };
+    this.k9Command = 'recall';
+    this.k9State = 'heel';
+    this.heelSettled = false;
+    this.k9ReactTimer = 0;
+    this.k9HydrateTimer = 0;
+    if (this.cameraMode === 'k9_cam') this.toggleCameraMode();
+    const fits = (side: number) => {
+      const p = this.sendSpot(side);
+      return this.world!.solids.nearest(p.x, p.z, this.playerPos.y, 0.3) >= 0;
+    };
+    if (!fits(1) && fits(-1)) this.send.side = -1;
+    this.showRadio(UI_TEXT[this.language].msgHarnessOff, 'neutral', 3.4);
+    this.emitHud();
+  }
+
+  /** Beside the handler's knee, facing the ground it is about to search. side 1 = left. */
+  private sendSpot(side: number): { x: number; z: number } {
+    const s = Math.sin(this.playerYaw), c = Math.cos(this.playerYaw);
+    return { x: this.playerPos.x - s * 0.5 - c * 0.46 * side, z: this.playerPos.z - c * 0.5 + s * 0.46 * side };
+  }
+
+  private sendView = 0;
+  private readonly gripPos = new THREE.Vector3();
+  private readonly gripQuat = new THREE.Quaternion();
+  private readonly liftPos = new THREE.Vector3();
+  private readonly liftQuat = new THREE.Quaternion();
+
+  /** Kneel, open both buckles, lift the harness off and clip it to the belt. The order goes out as the dog is bare. */
+  private updateSend(dt: number): void {
+    const s = this.send, k9 = this.k9;
+    if (!k9) return;
+    const working = s !== null && s.t > 0 && s.t < SEND_LIFT + 0.3;
+    this.sendView = THREE.MathUtils.damp(this.sendView, working ? 1 : 0, working ? 6.5 : 5, dt);
+    if (this.sendView < 0.004 && !s) {
+      this.sendView = 0;
+      return;
+    }
+    const v = this.sendView, cam = this.camera;
+    if (k9.wearsHarness) k9.harnessGrip(this.gripPos, this.gripQuat);
+    cam.position.y -= (this.crouching ? 0.06 : 0.62) * v;
+    _mat.lookAt(cam.position, _vecA.copy(this.gripPos).addScaledVector(_vecB.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw)), 0.22), _up);
+    cam.quaternion.slerp(_quatA.setFromRotationMatrix(_mat), v * 0.92);
+    cam.updateMatrixWorld();
+    // Working at arm's length, the lamp is tipped away from the dog
+    if (this.headlampOn) this.handlerRig.headlamp.intensity = 46 - 38 * v;
+
+    const loose = k9.looseHarness;
+    if (!s) {
+      if (loose.visible) loose.visible = false;
+      this.handlerRig.reach(0, _vecA, _vecB);
+      return;
+    }
+    if (s.t <= 0) return;
+    s.t += dt;
+    const lift = THREE.MathUtils.smoothstep(s.t, SEND_OPEN, SEND_LIFT);
+    const stow = THREE.MathUtils.smoothstep(s.t, SEND_LIFT - 0.12, SEND_END);
+    if (s.t >= SEND_OPEN && k9.wearsHarness) {
+      k9.setHarness(false);
+      loose.visible = true;
+      this.liftPos.copy(this.gripPos);
+      this.liftQuat.copy(this.gripQuat);
+      this.audio.playBuckle();
+    }
+    // Hands in camera space: at the buckles, then the right one carries the harness by its handle to the belt
+    const toCam = (p: THREE.Vector3) => cam.worldToLocal(p);
+    const across = _vecC.set(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
+    const right = _vecD, left = _vecE;
+    if (k9.wearsHarness) {
+      const work = Math.sin(s.t * 19) * 0.008 * THREE.MathUtils.smoothstep(s.t, 0.4, 0.6);
+      right.copy(this.gripPos).addScaledVector(across, 0.13 + work);
+      right.y -= 0.12;
+      left.copy(this.gripPos).addScaledVector(across, -0.12 + work * 0.6);
+      left.y -= 0.07 - work;
+      toCam(right); toCam(left);
+    } else {
+      loose.position.copy(this.liftPos);
+      loose.position.y += 0.24 * lift;
+      _vecA.set(0.46, -0.5, -0.34).applyMatrix4(cam.matrixWorld);
+      loose.position.lerp(_vecA, stow);
+      loose.quaternion.copy(this.liftQuat).slerp(_quatA.setFromAxisAngle(_up, this.playerYaw + Math.PI), lift);
+      loose.scale.set(1 - 0.55 * lift, 1, 1 - 0.12 * lift);
+      right.copy(loose.position);
+      left.copy(this.liftPos).addScaledVector(across, -0.12);
+      left.y += 0.02 - 0.05 * lift;
+      toCam(right); toCam(left);
+      left.lerp(_vecA.set(-0.36, -0.36, -0.5), THREE.MathUtils.smoothstep(lift, 0.1, 0.8));
+    }
+    this.handlerRig.reach(THREE.MathUtils.smoothstep(s.t, 0, 0.42) * (1 - THREE.MathUtils.smoothstep(s.t, SEND_END - 0.1, SEND_END + 0.12)), right, left, 0.2 + 0.62 * lift);
+    if (s.t >= SEND_END && loose.visible) loose.visible = false;
+    if (s.t >= SEND_END + 0.12) {
+      this.send = null;
+      this.handlerRig.reach(0, right, left);
+      if (!this.aftershockActive) this.issueCommand(s.cmd);
+    }
+  }
+
   private updatePlayer(dt: number): void {
     const kbForward = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
     const kbStrafe = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
@@ -1386,9 +1519,10 @@ export class SARGameEngine {
       (Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']) || this.touchSprinting) && !this.crouching;
 
     const mag = Math.min(1, Math.hypot(forward, strafe));
-    const baseSpeed = (this.crouching ? 2.1 : sprinting ? 5.1 : 3.4) * (kbForward !== 0 || kbStrafe !== 0 ? 1 : mag);
+    // Stops for the dog as soon as it is at hand
+    const baseSpeed = this.send && Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z) < 1.9 ? 0 : (this.crouching ? 2.1 : sprinting ? 5.1 : 3.4) * (kbForward !== 0 || kbStrafe !== 0 ? 1 : mag);
     const len = Math.hypot(forward, strafe);
-    if (len > 0.02) {
+    if (len > 0.02 && baseSpeed > 0) {
       const nf = forward / len;
       const ns = strafe / len;
       const sin = Math.sin(this.playerYaw);
@@ -1530,6 +1664,33 @@ export class SARGameEngine {
       posture.glance = true;
       look = atHandler();
       speedGoal = Math.max(0, body.speed) * 0.5;
+    } else if (this.send) {
+      // Stands beside the handler's knee and waits for the harness to come off
+      still();
+      posture.noseHigh = 0.62;
+      posture.tail = 0.75;
+      const s = this.send, p = this.sendSpot(s.side), d = Math.hypot(p.x - body.x, p.z - body.z);
+      const ahead = this.playerYaw + Math.PI;
+      heading = ahead;
+      if (s.t <= 0) {
+        s.wait += dt;
+        const near = Math.hypot(this.playerPos.x - body.x, this.playerPos.z - body.z);
+        const h = d > 0.2 ? body.steer(dt, p.x, p.z, this.playerPos.y) : null;
+        const arrived = d <= 0.2 || s.ok > 0 || (near < 1.05 && (h === null || body.left < 0.12 || s.wait > 2.4));
+        if (!arrived) {
+          heading = h ?? body.avoid(Math.atan2(p.x - body.x, p.z - body.z), 1);
+          speedGoal = d > 6 ? gallop : d > 2 ? trot : Math.min(trot, Math.max(0.55, d * 1.6));
+          turnRate = 6;
+        } else body.clear();
+        const turned = Math.abs(Math.atan2(Math.sin(ahead - body.yaw), Math.cos(ahead - body.yaw)));
+        s.ok = arrived && this.moveSpeed < 0.4 && !this.aftershockActive && (turned < 0.4 || s.ok > 0.9) ? s.ok + dt : arrived ? s.ok + dt * 0.4 : 0;
+        if ((s.ok > 0.25 && (turned < 0.4 || s.ok > 1.2)) && this.moveSpeed < 0.4) s.t = 1e-3;
+        else if (s.wait > 14 && near > 1.05) {
+          // No way to reach the handler: tells them to go to the dog
+          this.send = null;
+          this.showRadio(UI_TEXT[this.language].msgHarnessFar, 'warning', 3.4);
+        }
+      } else body.clear();
     } else if (this.k9Command === 'recall') {
       // Close position at the handler's left. It follows the handler's path, not every glance
       still();
@@ -1773,7 +1934,7 @@ export class SARGameEngine {
       wetness: weather.precipitation === 'rain' ? 1 : 0,
       windX, windZ,
     });
-    const animState = this.k9BarkBurstTimer > 0 && this.k9State !== 'scent_tracking' ? 'alerting' : this.k9State;
+    const animState = this.send ? 'directed' : this.k9BarkBurstTimer > 0 && this.k9State !== 'scent_tracking' ? 'alerting' : this.k9State;
     this.k9.updateAnimation(dt, this.k9Speed, animState, this.k9HeatStress, this.k9ScentStrength, this.elapsedTotal);
 
     // Subtle panting audio
@@ -1944,7 +2105,6 @@ export class SARGameEngine {
       cameraMode: this.cameraMode,
       k9InVoid: this.k9InVoid,
       k9Barking: this.k9State === 'alerting' || this.k9BarkBurstTimer > 0,
-      k9CamSignalPct: Math.round(THREE.MathUtils.clamp(100 - dogDist * 1.4 - (this.k9InVoid ? 14 : 0), 38, 100)),
       k9CamNightVision: this.k9CamIr,
       k9State: this.k9State,
       k9DistanceM: Number(dogDist.toFixed(1)),
@@ -2034,6 +2194,7 @@ export class SARGameEngine {
       this.missionElapsed += dt;
       this.updatePlayer(dt);
       this.updateK9(dt);
+      this.updateSend(dt);
       this.updateAftershocks(dt);
       this.updateContextualPrompt();
       this.handlerRig.update(dt, this.moveSpeed, this.crouching, this.elapsedTotal, true);
@@ -2101,21 +2262,29 @@ export class SARGameEngine {
       this.phase === 'playing' && this.cameraMode === 'k9_cam' ? 0 : this.camera.position.distanceTo(this.k9Pos)
     );
 
-    // Update & render active camera (Handler first-person OR K9 Harness Camera!)
+    // Update & render active camera (Handler first-person OR the dog's own view)
     if (this.phase === 'playing' && this.cameraMode === 'k9_cam' && this.k9) {
+      // What the dog sees: its own eye level, without the small shakes of a head at work
       this.k9.cameraMount.getWorldPosition(this.k9CamWorldPos);
       this.k9.cameraMount.getWorldQuaternion(this.k9CamQuat);
-      this.k9CamForward.set(0, -0.05, 1).applyQuaternion(this.k9CamQuat).normalize();
-      this.k9Camera.position.copy(this.k9CamWorldPos);
-      this.k9CamLookAt.copy(this.k9CamWorldPos).addScaledVector(this.k9CamForward, 4.5);
-      // If alerting near trapped survivor inside void, angle camera smoothly toward them
-      if (this.k9ActiveVictim && this.k9InVoid) {
-        const vp = this.k9ActiveVictim.spec.position;
-        this.k9CamLookAt.lerp(_vecC.set(vp[0], this.k9Pos.y + 0.36, vp[2]), 0.55);
+      this.k9CamForward.set(0, -0.1, 1).applyQuaternion(this.k9CamQuat).normalize();
+      this.k9CamForward.y = THREE.MathUtils.clamp(this.k9CamForward.y, -0.5, 0.35);
+      if (!this.k9ViewReady) {
+        this.k9ViewReady = true;
+        this.k9Camera.position.copy(this.k9CamWorldPos);
+        this.k9CamLookAt.copy(this.k9CamForward);
       }
-      this.k9Camera.lookAt(this.k9CamLookAt);
+      this.k9Camera.position.lerp(this.k9CamWorldPos, 1 - Math.exp(-22 * dt));
+      this.k9CamLookAt.lerp(this.k9CamForward, 1 - Math.exp(-4.5 * dt));
+      this.k9Camera.lookAt(_vecC.copy(this.k9Camera.position).add(this.k9CamLookAt));
       this.handlerRig.group.visible = false;
+      // Dogs see far better than people in the dark
+      const base = this.renderer.toneMappingExposure;
+      this.renderer.toneMappingExposure = base * (this.k9CamIr ? 2.7 : this.k9InVoid ? 1.6 : 1.15);
+      this.k9.root.visible = false;
       this.renderer.render(this.scene, this.k9Camera);
+      this.k9.root.visible = true;
+      this.renderer.toneMappingExposure = base;
     } else {
       this.renderer.render(this.scene, this.camera);
     }

@@ -191,4 +191,16 @@ export function buildSleeve(wrist: P3, elbow: P3, color: number, step: number): 
   return tint(meshField(f, lo, hi, step), color);
 }
 
+/** Rest of the arm above the forearm sleeve; only in frame when the hands reach far out. */
+export function buildUpperArm(wrist: P3, elbow: P3, len: number, color: number, step: number): THREE.BufferGeometry {
+  const w = new THREE.Vector3(...wrist), e = new THREE.Vector3(...elbow);
+  const dir = e.clone().sub(w).normalize();
+  const a = e.clone().addScaledVector(dir, -0.03), b = e.clone().addScaledVector(dir, len).add(new THREE.Vector3(0, -len * 0.12, 0));
+  const f = folds(capsule([a.x, a.y, a.z], [b.x, b.y, b.z], 0.055, 0.068), 0.0035, [[elbow, 0.09]]);
+  const m = 0.08;
+  const lo: P3 = [Math.min(a.x, b.x) - m, Math.min(a.y, b.y) - m, Math.min(a.z, b.z) - m];
+  const hi: P3 = [Math.max(a.x, b.x) + m, Math.max(a.y, b.y) + m, Math.max(a.z, b.z) + m];
+  return tint(meshField(f, lo, hi, step), color);
+}
+
 export { box, capsule, ellipsoid, limb, blend };

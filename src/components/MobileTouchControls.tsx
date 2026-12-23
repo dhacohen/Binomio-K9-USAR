@@ -190,7 +190,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
     },
     {
       id: 'k9cam',
-      label: isK9Cam ? '1P' : 'K9-CAM',
+      label: isK9Cam ? (language === 'es' ? 'GUÍA' : 'HANDLER') : language === 'es' ? 'VER PERRO' : 'DOG VIEW',
       icon: <Camera className="h-4 w-4" />,
       active: isK9Cam,
       onPress: onToggleK9Cam,
@@ -199,7 +199,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       ? [
           {
             id: 'ir',
-            label: 'IR',
+            label: txt.utilIr,
             icon: <Eye className="h-4 w-4" />,
             active: hud.k9CamNightVision,
             onPress: onToggleIr,

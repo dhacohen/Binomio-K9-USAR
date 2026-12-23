@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { buildGripHand, buildSleeve, clothMaterial } from './gear';
+import { buildGripHand, buildSleeve, buildUpperArm, clothMaterial } from './gear';
 import { createSprayCanTexture } from './textures';
+
+/** Centre of each closed hand inside its arm group. */
+const _gripR = new THREE.Vector3(0.01, 0.042, -0.055);
+const _grip = new THREE.Vector3();
+const _x = new THREE.Vector3(1, 0, 0);
+const _gripL = new THREE.Vector3(-0.015, 0.018, -0.045);
 
 /**
  * First-person handler tactical arms upgraded with ripstop PBR sleeves,
@@ -23,6 +29,13 @@ export class HandlerFirstPersonRig {
   private whistleTimer = 0;
   private gestureType: 'none' | 'cast' | 'fan' | 'stay' | 'recall' = 'none';
   private gestureTimer = 0;
+  private readonly upperArms: THREE.Object3D[] = [];
+  private readonly held: THREE.Object3D[] = [];
+  private readonly strapHand = new THREE.Group();
+  private reachW = 0;
+  private reachTilt = 0;
+  private readonly reachR = new THREE.Vector3();
+  private readonly reachL = new THREE.Vector3();
 
   constructor(camera: THREE.PerspectiveCamera, detail = 0.0028) {
     this.group = new THREE.Group();
@@ -67,9 +80,15 @@ export class HandlerFirstPersonRig {
       const g = new THREE.Group();
       g.position.copy(at);
       const hand = buildGripHand(side, R, press, detail);
-      const sleeve = buildSleeve(
-        [side * (R + 0.04), -0.043, 0.088], [side * (R + 0.125), -0.21, 0.4], 0x39424c, detail * 1.7
-      );
+      const wrist: [number, number, number] = [side * (R + 0.04), -0.043, 0.088];
+      const elbow: [number, number, number] = [side * (R + 0.125), -0.21, 0.4];
+      const sleeve = buildSleeve(wrist, elbow, 0x39424c, detail * 1.7);
+      const upper = buildUpperArm(wrist, elbow, 0.34, 0x39424c, detail * 3);
+      const upperMesh = new THREE.Mesh(upper, sleeveMat);
+      upperMesh.visible = false;
+      this.upperArms.push(upperMesh);
+      this.disposables.push(upper);
+      g.add(upperMesh);
       g.add(new THREE.Mesh(hand.glove, gloveMat), new THREE.Mesh(hand.pads, padMat), new THREE.Mesh(sleeve, sleeveMat));
       this.disposables.push(hand.glove, hand.pads, sleeve);
       return g;
@@ -109,6 +128,15 @@ export class HandlerFirstPersonRig {
     });
     this.sprayMist = new THREE.Mesh(mistGeo, this.sprayMistMat);
     this.sprayMist.position.set(0.01, 0.15, -0.28);
+
+    // The same hand closed on webbing, for when the can is stowed
+    const strapHand = buildGripHand(1, 0.012, null, detail);
+    this.strapHand.add(new THREE.Mesh(strapHand.glove, gloveMat), new THREE.Mesh(strapHand.pads, padMat));
+    this.strapHand.position.copy(rHand.position);
+    this.strapHand.position.x += 0.014;
+    this.strapHand.visible = false;
+    this.disposables.push(strapHand.glove, strapHand.pads);
+    this.rightArm.add(this.strapHand);
 
     this.rightArm.add(rHand, canBody, canRim, canTop, nozzle, this.sprayMist);
     this.group.add(this.rightArm);
@@ -166,6 +194,7 @@ export class HandlerFirstPersonRig {
       watchScreen
     );
     this.group.add(this.leftArm);
+    this.held.push(rHand.children[1], rHand.children[2], canBody, canRim, canTop, nozzle, radio, knob, radioLed, antenna, screen);
 
     // Tactical Helmet Headlamp Spotlight attached to camera
     this.headlamp = new THREE.SpotLight(0xfff1dc, 0, 42, Math.PI / 4.1, 0.54, 1.35);
@@ -205,6 +234,14 @@ export class HandlerFirstPersonRig {
   public triggerGesture(type: 'cast' | 'fan' | 'stay' | 'recall'): void {
     this.gestureType = type;
     this.gestureTimer = 0.72;
+  }
+
+  /** Both hands work at a point given in camera space; whatever they carried is stowed meanwhile. */
+  public reach(weight: number, right: THREE.Vector3, left: THREE.Vector3, tilt = 0): void {
+    this.reachTilt = tilt;
+    this.reachW = weight;
+    this.reachR.copy(right).sub(_grip.copy(_gripR).applyAxisAngle(_x, tilt));
+    this.reachL.copy(left).sub(_gripL);
   }
 
   public setHeadlamp(on: boolean): void {
@@ -273,6 +310,17 @@ export class HandlerFirstPersonRig {
       this.leftArm.position.x = THREE.MathUtils.damp(this.leftArm.position.x, -0.34 + bobX * 0.8, 10, dt);
       this.leftArm.position.y = THREE.MathUtils.damp(this.leftArm.position.y, -0.36 - bobY + crouchY, 10, dt);
       this.leftArm.position.z = THREE.MathUtils.damp(this.leftArm.position.z, -0.46, 10, dt);
+      this.leftArm.rotation.set(0, 0, 0);
+    }
+
+    const w = this.reachW;
+    for (const o of this.held) o.visible = w < 0.12;
+    this.strapHand.visible = w >= 0.12;
+    for (const o of this.upperArms) o.visible = w > 0;
+    if (w > 0) {
+      this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, this.reachTilt, w);
+      this.rightArm.position.lerp(this.reachR, w);
+      this.leftArm.position.lerp(this.reachL, w);
       this.leftArm.rotation.set(0, 0, 0);
     }
   }

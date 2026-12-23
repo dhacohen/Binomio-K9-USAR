@@ -229,6 +229,25 @@ export class SARAudioEngine {
     src.start(now, Math.random() * 0.5, 0.6);
   }
 
+  /** Two side-release buckles, one after the other. */
+  public playBuckle(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    for (const at of [0, 0.13]) {
+      const now = this.ctx.currentTime + at;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2100 + at * 3000;
+      bp.Q.value = 5;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      src.connect(bp).connect(g).connect(this.masterGain);
+      src.start(now, Math.random() * 0.5, 0.06);
+    }
+  }
+
   public playWindPuff(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const now = this.ctx.currentTime;

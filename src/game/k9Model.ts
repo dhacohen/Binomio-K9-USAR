@@ -81,7 +81,8 @@ const GAIT_PHASES: Record<'walk' | 'trot' | 'gallop', Record<FootId, number>> = 
 export class K9UnitModel {
   public readonly root: THREE.Group;
   public readonly cameraMount: THREE.Object3D;
-  public readonly harnessLight: THREE.SpotLight;
+  /** The harness once it is off the dog: open buckles, straps hanging from the back panel. Origin at the handle. */
+  public readonly looseHarness = new THREE.Group();
   public readonly breed: BreedSpec;
 
   private readonly rig: THREE.Group;
@@ -93,7 +94,9 @@ export class K9UnitModel {
   private readonly shellGeo: THREE.InstancedBufferGeometry;
   private readonly maxShells: number;
   private readonly beaconMat: THREE.MeshStandardMaterial;
-  private readonly camLedMat: THREE.MeshStandardMaterial;
+  private readonly worn: THREE.Object3D[] = [];
+  private readonly grip = new THREE.Object3D();
+  private harnessOn = true;
   private readonly tongue: THREE.Group;
   private readonly tongueSegs: THREE.Object3D[] = [];
   private readonly lids: THREE.Object3D[] = [];
@@ -172,6 +175,7 @@ export class K9UnitModel {
       uStrand: { value: getStrandTexture() },
       uSway: { value: new THREE.Vector3() },
       uWet: { value: 0 },
+      uHarness: { value: 1 },
     };
     const skinMat = createFurMaterial(quality.shells, false, this.furUniforms);
     const skin = new THREE.SkinnedMesh(dog.geometry, skinMat);
@@ -332,7 +336,9 @@ export class K9UnitModel {
       m.frustumCulled = false;
       this.rig.add(m);
       m.bind(skeleton);
+      this.worn.push(m);
       this.disposables.push(geo);
+      return geo;
     };
     const axisY = 0.5 * h;
     const ring = (z0: number, z1: number, a0: number, a1: number, nA: number, nW: number, offs: number) =>
@@ -340,7 +346,7 @@ export class K9UnitModel {
         (w) => new THREE.Vector3(0, axisY, lerp(z0, z1, w) * l),
         () => new THREE.Vector3(1, 0, 0), () => Y, a0, a1, nA, nW, offs
       );
-    addBand(ring(-0.075, 0.13, -1.12, 1.12, 34, 12, 0.0085), vestMat);
+    const panelGeo = addBand(ring(-0.075, 0.13, -1.12, 1.12, 34, 12, 0.0085), vestMat);
     addBand(ring(-0.06, -0.03, -Math.PI, Math.PI, 56, 2, 0.0115), strapMat);
     addBand(ring(0.02, 0.05, -Math.PI, Math.PI, 56, 2, 0.0115), strapMat);
     addBand(ring(-0.0495, -0.0405, 0.5, 1.6, 14, 1, 0.0128), reflective);
@@ -365,6 +371,7 @@ export class K9UnitModel {
       o.position.set(x - this.bind.chest.x, y - this.bind.chest.y, z - this.bind.chest.z);
       chestB.add(o);
     };
+    const wear = (o: THREE.Object3D, x: number, y: number, z: number) => { at(o, x, y, z); this.worn.push(o); };
     const handleCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, -0.045), new THREE.Vector3(0, 0.026, -0.03), new THREE.Vector3(0, 0.032, 0), new THREE.Vector3(0, 0.026, 0.03), new THREE.Vector3(0, 0, 0.045),
     ]);
@@ -372,11 +379,11 @@ export class K9UnitModel {
     const handle = new THREE.Mesh(handleGeo, strapMat);
     handle.scale.x = 1.9;
     handle.castShadow = true;
-    at(handle, 0, surfTop(-0.02 * l) + 0.008, -0.012 * l);
+    wear(handle, 0, surfTop(-0.02 * l) + 0.008, -0.012 * l);
     const dGeo = new THREE.TorusGeometry(0.013, 0.0022, 7, 16);
     const dr = new THREE.Mesh(dGeo, steel);
     dr.rotation.x = -1.2;
-    at(dr, 0, surfTop(-0.065 * l) + 0.013, -0.068 * l);
+    wear(dr, 0, surfTop(-0.065 * l) + 0.013, -0.068 * l);
     const buckleGeo = new THREE.BoxGeometry(0.0085, 0.033, 0.026);
     for (const s of [-1, 1]) {
       for (const bz of [-0.045, 0.035]) {
@@ -384,43 +391,24 @@ export class K9UnitModel {
         while (x < 0.2 && dog.sdfTrunk(x, 0.425 * h, bz * l) < 0) x += 0.002;
         const bk = new THREE.Mesh(buckleGeo, gunmetal);
         bk.rotation.z = s * -0.1;
-        at(bk, s * (x + 0.0125), 0.425 * h, bz * l);
+        wear(bk, s * (x + 0.0125), 0.425 * h, bz * l);
       }
     }
-    // K9-CAM: low-profile housing with glass lens, LED ring and status light
-    const camZ = 0.088 * l, camY = surfTop(camZ) + 0.011;
-    const cam = new THREE.Group();
-    const housing = new THREE.CapsuleGeometry(0.0135, 0.026, 5, 12);
-    housing.rotateX(Math.PI / 2);
-    const cbody = new THREE.Mesh(housing, gunmetal);
-    cbody.scale.set(1.25, 1, 1);
-    cbody.position.y = 0.015;
-    cbody.castShadow = true;
-    const lensGeo = new THREE.CylinderGeometry(0.0085, 0.0095, 0.007, 18);
-    lensGeo.rotateX(Math.PI / 2);
-    const lensMat = new THREE.MeshPhysicalMaterial({ color: 0x07090d, roughness: 0.08, clearcoat: 1 });
-    const lens = new THREE.Mesh(lensGeo, lensMat);
-    lens.position.set(0, 0.0155, 0.0275);
-    this.camLedMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.65 });
-    const ledGeo = new THREE.SphereGeometry(0.0022, 8, 6);
-    const led = new THREE.Mesh(ledGeo, this.camLedMat);
-    led.position.set(0.0105, 0.0225, 0.0205);
-    cam.add(cbody, lens, led);
-    at(cam, 0, camY, camZ);
     this.beaconMat = new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff5500, emissiveIntensity: 0.9, roughness: 0.25 });
     const beaconGeo = new THREE.CapsuleGeometry(0.0058, 0.012, 4, 10);
     beaconGeo.rotateX(Math.PI / 2);
     const beacon = new THREE.Mesh(beaconGeo, this.beaconMat);
-    at(beacon, 0, surfTop(0.05 * l) + 0.016, 0.046 * l);
-    this.disposables.push(handleGeo, dGeo, buckleGeo, housing, lensGeo, lensMat, ledGeo, this.camLedMat, this.beaconMat, beaconGeo);
+    wear(beacon, 0, surfTop(0.05 * l) + 0.016, 0.046 * l);
+    this.disposables.push(handleGeo, dGeo, buckleGeo, this.beaconMat, beaconGeo);
 
+    const gripAt = new THREE.Vector3(0, surfTop(-0.02 * l) + 0.034, -0.012 * l);
+    at(this.grip, gripAt.x, gripAt.y, gripAt.z);
+    this.buildLooseHarness(panelGeo, gripAt, l, h, { vestMat, plainVest, strapMat, gunmetal }, [handle, dr, beacon]);
+
+    // Eye level of the dog, between the eyes
     this.cameraMount = new THREE.Object3D();
-    at(this.cameraMount, 0, camY + 0.055, camZ + 0.07);
-    this.harnessLight = new THREE.SpotLight(0xfff3de, 0, 24, Math.PI / 3.0, 0.62, 1.35);
-    at(this.harnessLight, 0, camY + 0.06, camZ + 0.08);
-    const lt = new THREE.Object3D();
-    at(lt, 0, camY - 0.35, camZ + 6.8);
-    this.harnessLight.target = lt;
+    this.cameraMount.position.set(0, dog.spec.eye.y - headO.y + 0.012, dog.spec.eye.z - headO.z);
+    this.bones.head.add(this.cameraMount);
 
     // Soft contact shadow
     const shadowTex = createContactShadowTexture();
@@ -1097,6 +1085,7 @@ export class K9UnitModel {
     const wx = (this.env.windX ?? 0) - this.vel.x, wz = (this.env.windZ ?? 0) - this.vel.z;
     const gust = 0.06 + 0.035 * Math.sin(timeSec * 3.1) + 0.02 * Math.sin(timeSec * 7.7);
     this.furUniforms.uSway.value.set((wx * c - wz * s) * gust, trotBob * -12, (wx * s + wz * c) * gust).clampLength(0, 0.7);
+    this.furUniforms.uHarness.value = damp(this.furUniforms.uHarness.value, this.harnessOn ? 1 : 0, this.harnessOn ? 20 : 2.2, dt);
     this.furUniforms.uWet.value = damp(this.furUniforms.uWet.value, this.env.wetness ?? 0, 0.35, dt);
 
     this.contactShadow.rotation.x = -slope;
@@ -1178,12 +1167,84 @@ export class K9UnitModel {
     paw.quaternion.copy(mq).invert().multiply(pq);
   }
 
-  public setHarnessCamActive(active: boolean, irBoost = false): void {
-    this.harnessLight.intensity = active ? (irBoost ? 10.5 : 7.8) : 0;
-    this.harnessLight.color.setHex(irBoost ? 0xa7f3d0 : 0xfff3de);
-    this.camLedMat.color.setHex(active ? 0xff4500 : 0x22c55e);
-    this.camLedMat.emissive.setHex(active ? 0xe85d04 : 0x16a34a);
-    this.camLedMat.emissiveIntensity = active ? 1.5 : 0.55;
+  /** Puts the working harness on the dog or takes it off; the coat under it springs back. */
+  public setHarness(on: boolean): void {
+    this.harnessOn = on;
+    for (const o of this.worn) o.visible = on;
+  }
+
+  public get wearsHarness(): boolean {
+    return this.harnessOn;
+  }
+
+  /** Where the handler takes hold of the harness, in world space. */
+  public harnessGrip(pos: THREE.Vector3, quat: THREE.Quaternion): void {
+    this.grip.updateWorldMatrix(true, false);
+    this.grip.getWorldPosition(pos);
+    this.grip.getWorldQuaternion(quat);
+  }
+
+  private buildLooseHarness(
+    panel: THREE.BufferGeometry, grip: THREE.Vector3, l: number, h: number,
+    m: Record<'vestMat' | 'plainVest' | 'strapMat' | 'gunmetal', THREE.Material>, hardware: THREE.Mesh[]
+  ): void {
+    const add = (g: THREE.BufferGeometry, mat: THREE.Material) => {
+      const o = new THREE.Mesh(g, mat);
+      o.castShadow = true;
+      this.looseHarness.add(o);
+      this.disposables.push(g);
+    };
+    const src = panel.attributes.position as THREE.BufferAttribute;
+    const p = new THREE.BufferGeometry();
+    p.setAttribute('position', src.clone());
+    p.setAttribute('uv', panel.attributes.uv);
+    p.setIndex(panel.index);
+    p.translate(-grip.x, -grip.y, -grip.z);
+    p.computeVertexNormals();
+    add(p, m.vestMat);
+    // Lower edge of the panel nearest a given distance along the back
+    const edge = (s: number, z: number) => {
+      const e = new THREE.Vector3(0, 0, 0);
+      let best = Infinity;
+      for (let i = 0; i < src.count; i++) {
+        const c = Math.abs(src.getZ(i) - z) * 3 + (src.getX(i) * s < 0 ? 1 : 0) + src.getY(i) - Math.abs(src.getX(i)) * 0.4;
+        if (c < best) { best = c; e.fromBufferAttribute(src, i); }
+      }
+      return e.sub(grip);
+    };
+    const strip = (from: THREE.Vector3, s: number, len: number, width: number, fwd: number, mat: THREE.Material, buckle: boolean) => {
+      const n = 10, pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const x = from.x + s * (0.012 * Math.sin(t * 5.2) - 0.03 * t * t), y = from.y + 0.02 - len * t, z = from.z + fwd * t + 0.008 * Math.sin(t * 4 + s);
+        pos.push(x, y, z - width / 2, x, y, z + width / 2);
+        uv.push(t * 4, 0, t * 4, 1);
+        if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      add(g, mat);
+      if (buckle) {
+        const b = new THREE.BoxGeometry(0.0085, 0.036, 0.028);
+        b.translate(pos[n * 6], pos[n * 6 + 1] + 0.006, pos[n * 6 + 2] + width / 2);
+        add(b, m.gunmetal);
+      }
+    };
+    for (const s of [-1, 1]) {
+      strip(edge(s, -0.045 * l), s, (s < 0 ? 0.3 : 0.19) * h, 0.03 * l, 0, m.strapMat, true);
+      strip(edge(s, 0.035 * l), s, (s < 0 ? 0.19 : 0.3) * h, 0.03 * l, 0, m.strapMat, true);
+      strip(edge(s, 0.115 * l), s, 0.26 * h, 0.05 * l, 0.05 * l, m.plainVest, s > 0);
+    }
+    for (const o of hardware) {
+      const c = new THREE.Mesh(o.geometry, o.material);
+      c.position.copy(o.position).add(this.bind.chest).sub(grip);
+      c.rotation.copy(o.rotation);
+      c.scale.copy(o.scale);
+      this.looseHarness.add(c);
+    }
   }
 
   public getState(): K9BehaviorState {

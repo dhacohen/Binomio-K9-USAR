@@ -199,9 +199,10 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
 
   // --- Trunk: ribcage, brisket, withers, loin, tuck-up and croup ---
   const chestD = m.chest;
-  ell(body, P(0, 0.468, 0.078), [0.094 * rb, 0.133 * h * chestD, 0.205 * l], 0.05, null, 'torso', c.body, back, 0.06);
-  ell(body, P(0, 0.405, 0.15), [0.066 * rb, 0.085 * h * chestD, 0.115 * l], 0.05, null, 'torso', c.body * 1.15, [0, -0.6, -0.8]);
-  ell(body, P(0, 0.455, 0.225), [0.062 * rb, 0.085 * h, 0.06 * l], 0.05, null, 'torso', c.neck, [0, -1, -0.1]);
+  ell(body, P(0, 0.468, 0.05), [0.094 * rb, 0.133 * h * chestD, 0.178 * l], 0.05, null, 'torso', c.body, back, 0.06);
+  // Brisket is deepest between the elbows; from there the breastbone rises to the forechest
+  ell(body, P(0, 0.4, 0.085), [0.064 * rb, 0.083 * h * chestD, 0.105 * l], 0.05, null, 'torso', c.body * 1.15, [0, -0.6, -0.8]);
+  ell(body, P(0, 0.445, 0.158), [0.084 * rb, 0.092 * h, 0.068 * l], 0.07, null, 'torso', c.neck, [0, -1, -0.1]);
   cone(body, P(0, 0.552, 0.15), P(0, 0.545, -0.06), 0.052 * rb, 0.05 * rb, 0.06, null, 'torso', c.body * 1.15, back, 0.9);
   cone(body, P(0, 0.522, -0.02), P(0, 0.522, -0.2), 0.076 * rb, 0.072 * rb, 0.05, null, 'torso', c.body, back, 0.92);
   ell(body, P(0, 0.468 - 0.02 * (1 - m.tuck), -0.09), [0.074 * rb, (0.082 + 0.022 * (1 - m.tuck)) * h, 0.15 * l], 0.05, null, 'torso', c.body, [0, -0.35, -1], 0.16);
@@ -273,8 +274,8 @@ function buildAnatomy(breed: BreedSpec, m: BreedMorph) {
     setB(`rad${S}` as BoneName, elb);
     setB(`meta${S}` as BoneName, car);
     setB(`paw${S}` as BoneName, mcp);
-    cone(body, scap, pt, 0.036 * rb, 0.045 * rb, 0.045, `scap${S}` as BoneName, 'torso', c.body, [0, -0.9, -0.4], 0.72);
-    cone(body, pt, elb, 0.045 * rb, 0.034 * lb, 0.04, `hum${S}` as BoneName, 'torso', c.body * 0.8, [0, -0.9, -0.4], 0.82);
+    cone(body, scap, P(s * 0.07, 0.42, 0.184), 0.036 * rb, 0.034 * rb, 0.06, `scap${S}` as BoneName, 'torso', c.body, [0, -0.9, -0.4], 0.72);
+    cone(body, P(s * 0.07, 0.415, 0.176), elb, 0.034 * rb, 0.033 * lb, 0.055, `hum${S}` as BoneName, 'torso', c.body * 0.8, [0, -0.9, -0.4], 0.82);
     // Triceps bulk behind the shoulder, then dry forearm, wrist, pastern
     cone(body, P(s * 0.07, 0.42, 0.095), P(s * 0.078, 0.325, 0.088), 0.044 * rb, 0.028 * lb, 0.04, `hum${S}` as BoneName, 'torso', c.body * 0.8, down, 0.7);
     cone(body, elb, P(s * 0.0755, 0.22, 0.11), 0.0315 * lb, 0.0225 * lb, 0.012, `rad${S}` as BoneName, 'foreleg', c.leg + c.feather * 0.35, down, 0.86);
@@ -710,9 +711,9 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
   );
 
   const paint = makeCoatPainter(breed, morph, spec);
-  const position: number[] = [], normal: number[] = [], color: number[] = [], aTip: number[] = [], aFur: number[] = [], sIdx: number[] = [], sW: number[] = [], index: number[] = [];
+  const position: number[] = [], normal: number[] = [], color: number[] = [], aTip: number[] = [], aFur: number[] = [], aPress: number[] = [], sIdx: number[] = [], sW: number[] = [], index: number[] = [];
 
-  // Plane of the harness yoke (withers to point of the sternum), used to press the coat flat
+  // Plane of the harness yoke (withers to point of the sternum): where the coat lies flat while it is worn
   const yv = new THREE.Vector3(0, 0.195 * h, -0.157 * l).normalize();
   const yn1 = new THREE.Vector3(0, -yv.z, yv.y);
   const pushRaw = (r: RawMesh) => {
@@ -727,14 +728,14 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
         tailT = Math.min(1, Math.max(0, (t0 - y) / (t0 - t4)));
       }
       const c = paint(x, y, z, ny, nz, w.zone, w.fur, tailT);
-      // Coat lies flat under the harness back panel and webbing
+      // Coat pressed under the harness back panel and webbing; it springs back when the harness comes off
       const zn = z / l;
       const trunk = (w.zone.get('torso') ?? 0) + (w.zone.get('neck') ?? 0);
       const panel = smooth(-0.085, -0.066, zn) * smooth(0.14, 0.12, zn) * smooth(0.42, 0.45, y / h);
       const girth = Math.max(smooth(0.028, 0.017, Math.abs(zn + 0.045)), smooth(0.028, 0.017, Math.abs(zn - 0.035)));
       const yb = Math.abs((y - 0.5025 * h) * yn1.y + (z - 0.1835 * l) * yn1.z);
       const yoke = smooth(0.036, 0.026, yb);
-      c.len *= 1 - Math.max(panel, girth, yoke) * trunk * 0.82;
+      aPress.push(Math.min(1, Math.max(panel, girth, yoke) * trunk) * 0.82);
       if (tailT > 0.7 && (breed.coatPattern === 'malinois' || breed.coatPattern === 'saddle')) {
         c.root.lerp(new THREE.Color(0.012, 0.011, 0.01), smooth(0.7, 0.85, tailT)); c.tip.copy(c.root);
       }
@@ -773,6 +774,7 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
       const down = breed.earStyle === 'floppy' ? -1 : 1;
       const flen = (inn > 0 ? morph.coat.head * (1.5 - t) * (1 - inn * 0.45) : morph.coat.head * 0.9) + (breed.earStyle === 'floppy' ? morph.coat.feather * 0.45 * t : 0);
       aFur.push(s * 0.2, down, inn > 0 ? 0.1 : -0.2, flen);
+      aPress.push(0);
       const k = smooth(0.0, 0.16, t);
       sIdx.push(bi, BI.head, 0, 0);
       sW.push(k, 1 - k, 0, 0);
@@ -786,6 +788,7 @@ export function sculptDog(breed: BreedSpec, detail: number): SculptedDog {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   geometry.setAttribute('aTip', new THREE.Float32BufferAttribute(aTip, 3));
   geometry.setAttribute('aFur', new THREE.Float32BufferAttribute(aFur, 4));
+  geometry.setAttribute('aPress', new THREE.Float32BufferAttribute(aPress, 1));
   geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sIdx, 4));
   geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sW, 4));
   geometry.setIndex(index);
@@ -846,6 +849,7 @@ export interface FurUniforms {
   uStrand: { value: THREE.Data3DTexture };
   uSway: { value: THREE.Vector3 };
   uWet: { value: number };
+  uHarness: { value: number };
 }
 
 /** Physically lit fur: the same material draws the skin (shell 0) and every hair layer. */
@@ -858,20 +862,20 @@ export function createFurMaterial(shells: number, isShell: boolean, uniforms: Fu
       .replace(
         '#include <common>',
         `#include <common>
-attribute vec3 aTip; attribute vec4 aFur;
-uniform float uShells; uniform vec3 uSway; uniform float uWet;
+attribute vec3 aTip; attribute vec4 aFur; attribute float aPress;
+uniform float uHarness; uniform float uShells; uniform vec3 uSway; uniform float uWet;
 varying vec3 vBind; varying vec3 vTip; varying float vH; varying float vLen; varying vec3 vComb;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-vBind = position; vTip = aTip; vLen = aFur.w; vComb = aFur.xyz;
+vBind = position; vTip = aTip; vLen = aFur.w * (1.0 - aPress * uHarness); vComb = aFur.xyz;
 ${isShell ? 'vH = (float(gl_InstanceID) + 1.0) / uShells;' : 'vH = 0.0;'}
 {
   vec3 comb = aFur.xyz - normal * dot(aFur.xyz, normal);
   float lay = vH * (1.15 + uWet * 1.6);
-  vec3 dir = normalize(normal * (1.0 - 0.45 * uWet) + comb * lay + (vec3(0.0, -0.55, 0.0) + uSway) * vH * vH * smoothstep(0.012, 0.04, aFur.w));
-  transformed += dir * aFur.w * vH * (1.0 - 0.35 * uWet);
+  vec3 dir = normalize(normal * (1.0 - 0.45 * uWet) + comb * lay + (vec3(0.0, -0.55, 0.0) + uSway) * vH * vH * smoothstep(0.012, 0.04, vLen));
+  transformed += dir * vLen * vH * (1.0 - 0.35 * uWet);
 }`
       );
     s.fragmentShader = s.fragmentShader

@@ -128,12 +128,12 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      {/* K9 Harness Camera Tactical Viewfinder Overlay */}
+      {/* Dog's view overlay */}
       {isK9Cam && (
         <div
           className={`pointer-events-none fixed inset-0 ${
             hud.k9CamNightVision
-              ? 'bg-[#082c1a]/22 ring-inset ring-2 ring-emerald-500/45'
+              ? 'bg-[#1b2a3d]/20 ring-inset ring-2 ring-sky-300/40'
               : 'ring-inset ring-2 ring-[#e85d04]/45'
           }`}
         >
@@ -143,19 +143,17 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
           <div className="fixed bottom-4 left-4 h-10 w-10 border-b-2 border-l-2 border-white/60" />
           <div className="fixed bottom-4 right-4 h-10 w-10 border-b-2 border-r-2 border-white/60" />
 
-          {/* K9-CAM Feed Info Banner */}
+          {/* Dog's view banner */}
           <div className="fixed top-14 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded border border-white/20 bg-[#0b0f13]/85 px-3 py-1 font-mono text-[11px] text-white whitespace-nowrap">
             <span className="font-semibold text-[#fb923c]">{txt.camTitle}</span>
             <span className="text-white/30">·</span>
             <span className="tabular-nums">
-              {txt.camSignal} {hud.k9CamSignalPct}%
+              {txt.camSignal} {hud.k9DistanceM.toFixed(1)} m
             </span>
-            <span className="text-white/30">·</span>
-            <span className="tabular-nums">{hud.k9DistanceM.toFixed(1)}m</span>
             {hud.k9CamNightVision && (
               <>
                 <span className="text-white/30">·</span>
-                <span className="text-emerald-400 font-semibold">IR</span>
+                <span className="text-sky-300 font-semibold">{txt.utilIr}</span>
               </>
             )}
           </div>
@@ -248,7 +246,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
               onClick={onToggleIr}
               className={`h-8 rounded border px-2.5 font-mono text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 hud.k9CamNightVision
-                  ? 'border-emerald-400 bg-emerald-600/80 text-white'
+                  ? 'border-sky-300 bg-sky-700/80 text-white'
                   : 'border-white/15 bg-[#0c1015]/85 text-stone-300 hover:text-white'
               }`}
             >

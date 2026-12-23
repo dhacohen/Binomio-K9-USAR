@@ -1,4 +1,4 @@
-import type { CommandPanel, ExtractionState, SectorMap } from './ops';
+import type { BriefView, CommandPanel, ExtractionState, PhoneView } from './ops';
 
 export type Language = 'es' | 'en';
 
@@ -168,7 +168,7 @@ export interface WeatherSpec {
 export interface ContextualPrompt {
   key: string;
   label: string;
-  action: 'mark' | 'confirm' | 'false_dismiss' | 'report' | 'none';
+  action: 'mark' | 'confirm' | 'false_dismiss' | 'report' | 'none' | 'send' | 'go' | 'dog' | 'panel' | 'base' | 'brace';
   targetId?: string;
 }
 
@@ -185,7 +185,11 @@ export interface HudSnapshot {
   /** Orders, reports and replies from incident command; the game waits for the handler while one is up. */
   panel: CommandPanel | null;
   area: { code: string; name: string; covered: number; result: 'none' | 'found' | 'clear'; distanceM: number; relBearingDeg: number; inside: boolean } | null;
-  map: SectorMap | null;
+  phone: PhoneView | null;
+  /** One line on what comes next, in the handler's words. */
+  next: string;
+  brief: BriefView | null;
+  voice: { on: boolean; available: boolean };
   drone: { flying: boolean; returning: boolean; battery: number; packs: number; heightM: number; tiles: number } | null;
   areasWorked: number;
   areasTotal: number;

@@ -1,21 +1,13 @@
 import React from 'react';
-import { MapIcon, X } from 'lucide-react';
 import { UI_TEXT } from '../game/data';
 import { SectorMap } from '../game/ops';
-import { HudSnapshot, Language } from '../game/types';
-
-interface SectorMapViewProps {
-  language: Language;
-  map: SectorMap;
-  radio: HudSnapshot['radioMessage'];
-  onClose: () => void;
-}
+import { Language } from '../game/types';
 
 const FONT = 'Barlow Condensed, sans-serif';
 const path = (t: Array<[number, number]>) => t.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join('');
 
 /** The handler's map of the sector: north up, one source of truth with command's areas and the painted marks. */
-export const SectorMapView: React.FC<SectorMapViewProps> = ({ language, map, radio, onClose }) => {
+export const SectorMapView: React.FC<{ language: Language; map: SectorMap }> = ({ language, map }) => {
   const txt = UI_TEXT[language], L = txt.mapLegend, R = map.radius + 0.5, big = map.radius;
   const status = (a: SectorMap['areas'][number]): [string, string] => {
     if (a.state === 'worked') return a.result === 'found' ? [L.found, '#34d399'] : [L.clear, '#cbd5e1'];
@@ -23,17 +15,8 @@ export const SectorMapView: React.FC<SectorMapViewProps> = ({ language, map, rad
     return a.code === map.current ? [`${Math.round(a.covered * 100)}% ${txt.coveredLabel}`, '#fb923c'] : [L.pending, '#a8a29e'];
   };
   return (
-    <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[#090c10]/80 p-2 sm:p-4">
-      <section role="dialog" aria-modal="true" aria-label={txt.mapTitle} className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-white/20 bg-[#0f1318]">
-        <header className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-2">
-          <MapIcon className="h-5 w-5 text-[#fb923c]" />
-          <h2 className="font-display text-lg font-bold text-white">{txt.mapTitle}</h2>
-          <button type="button" onClick={onClose} aria-label={txt.mapClose} className="ml-auto flex h-10 w-10 cursor-pointer items-center justify-center rounded border border-white/20 text-stone-200 hover:border-white/45">
-            <X className="h-5 w-5" />
-          </button>
-        </header>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 landscape:flex-row sm:flex-row">
-          <svg viewBox={`${-R} ${-R} ${R * 2} ${R * 2}`} role="img" aria-label={txt.mapTitle} className="mx-auto aspect-square w-full max-w-[min(100%,calc(100dvh-210px))] shrink-0 landscape:w-[calc(100dvh-90px)] landscape:max-w-[62%] sm:max-w-[62%]">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3 landscape:flex-row">
+          <svg viewBox={`${-R} ${-R} ${R * 2} ${R * 2}`} role="img" aria-label={txt.mapTitle} className="mx-auto aspect-square w-full shrink-0 landscape:w-auto landscape:h-full">
             <defs>
               <clipPath id="sector-edge"><circle r={big} /></clipPath>
             </defs>
@@ -103,13 +86,7 @@ export const SectorMapView: React.FC<SectorMapViewProps> = ({ language, map, rad
               <li className="flex items-center gap-1.5"><span className="h-3 w-3 bg-sky-400/60" />{L.cells}</li>
               {map.areas.some((a) => a.access !== null) && <li className="flex items-center gap-1.5"><span className="text-sky-300">➝</span>{L.way}</li>}
             </ul>
-            {radio && <p className="rounded border border-white/20 bg-[#171d24] px-2.5 py-1.5 text-stone-100">{radio.text}</p>}
           </div>
-        </div>
-        <footer className="shrink-0 border-t border-white/10 p-2.5">
-          <button type="button" autoFocus onClick={onClose} className="min-h-11 w-full cursor-pointer rounded bg-[#e85d04] px-4 py-2 text-base font-semibold text-white hover:bg-[#f26a1b]">{txt.mapClose}</button>
-        </footer>
-      </section>
     </div>
   );
 };

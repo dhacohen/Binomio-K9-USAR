@@ -4,11 +4,13 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import { BriefingOverlay } from './components/BriefingOverlay';
 import { DebriefOverlay } from './components/DebriefOverlay';
-import { CommandPanel } from './components/CommandPanel';
+import { BriefScene } from './components/BriefScene';
+import { HandlerPhone } from './components/HandlerPhone';
+import { RadioDialog } from './components/RadioDialog';
 import { MissionHUD } from './components/MissionHUD';
-import { SectorMapView } from './components/SectorMapView';
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
 import { SARGameEngine } from './game/engine';
 import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
@@ -201,15 +203,14 @@ export default function App() {
         />
       )}
 
-      {(phase === 'playing' || phase === 'paused') && hud && (
+      {(phase === 'playing' || phase === 'paused') && hud && !hud.panel && (!hud.brief || hud.brief.stage === 'walk') && (
         <MissionHUD
           language={language}
           hud={hud}
           dockOpen={dockOpen}
-          muted={muted}
           onToggleDock={() => setDockOpen((p) => !p)}
           onCommand={handleCommand}
-          onToggleK9Cam={() => engineRef.current?.toggleCameraMode()}
+          onView={(v) => engineRef.current?.setView(v)}
           onToggleIr={() => engineRef.current?.toggleK9CamIr()}
           onToggleHeadlamp={() => engineRef.current?.toggleHeadlamp()}
           onWindCheck={() => engineRef.current?.triggerWindCheck()}
@@ -219,31 +220,42 @@ export default function App() {
             engineRef.current?.cycleWeather();
           }}
           onPause={() => engineRef.current?.setPaused(true)}
-          onToggleMute={handleToggleMute}
           onVirtualMove={(sx, fy) => engineRef.current?.setVirtualMove(sx, fy)}
           onTouchSprint={(s) => engineRef.current?.setTouchSprint(s)}
           onRotateLook={(dx, dy) => engineRef.current?.rotateLookBy(dx, dy)}
           onToggleCrouch={() => engineRef.current?.toggleCrouch()}
           onContextAction={() => engineRef.current?.triggerContextAction()}
-          onRadio={() => engineRef.current?.openRadio()}
-          onMap={() => engineRef.current?.toggleMap()}
+          onPhone={() => engineRef.current?.openPhone('orders')}
           onDrone={() => engineRef.current?.toggleDrone()}
           onClimb={(v) => engineRef.current?.setClimb(v)}
         />
       )}
 
-      {phase === 'playing' && hud?.map && !hud.panel && (
-        <SectorMapView language={language} map={hud.map} radio={hud.radioMessage} onClose={() => engineRef.current?.toggleMap()} />
-      )}
-
-      {phase === 'playing' && hud?.panel && (
-        <CommandPanel
+      {phase === 'playing' && hud?.brief && (
+        <BriefScene
           language={language}
-          panel={hud.panel}
-          onAsk={(id) => engineRef.current?.askCommand(id)}
-          onConfirm={() => engineRef.current?.confirmPanel()}
+          brief={hud.brief}
+          voice={hud.voice}
+          onAdvance={() => engineRef.current?.advanceBrief()}
+          onAnswer={(id) => engineRef.current?.answerBrief(id)}
+          onSkip={() => engineRef.current?.skipBrief()}
+          onVoice={(on) => engineRef.current?.setVoice(on)}
         />
       )}
+
+      {phase === 'playing' && hud?.phone && !hud.panel && (
+        <HandlerPhone
+          language={language}
+          phone={hud.phone}
+          hud={hud}
+          onTab={(tab) => engineRef.current?.openPhone(tab)}
+          onAsk={(id) => engineRef.current?.askCommand(id)}
+          onReplay={() => engineRef.current?.replayBrief()}
+          onDrone={() => engineRef.current?.toggleDrone()}
+        />
+      )}
+
+      {phase === 'playing' && hud?.panel && <RadioDialog panel={hud.panel} onConfirm={() => engineRef.current?.confirmPanel()} />}
 
       {phase === 'paused' && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#090c10]/72 p-4">
@@ -255,6 +267,9 @@ export default function App() {
               className="rounded bg-[#e85d04] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f26a1b] cursor-pointer"
             >
               {txt.resume}
+            </button>
+            <button type="button" onClick={handleToggleMute} className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded border border-white/15 bg-[#171d24] px-4 py-2 text-sm text-stone-200 hover:border-white/35">
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}{language === 'es' ? (muted ? 'Activar sonido' : 'Quitar sonido') : muted ? 'Sound on' : 'Sound off'}
             </button>
             <button
               type="button"

@@ -342,6 +342,76 @@ const S = {
 
 export const opsText = (lang: Language) => S[lang];
 
+/** The same orders, said out loud at the command post. */
+export const SPOKEN = {
+  es: {
+    greet: 'Binomio K9, bienvenidos. Estoy a cargo del incidente.',
+    askArea: '¿Cuál es nuestra área?',
+    area: (c: string, name: string, m: number, d: string) => `Empiezan en ${c}, ${name}. Está a ${m} metros al ${d} de aquí.`,
+    now: (c: string, name: string, m: number, d: string) => `Su área es ${c}, ${name}. Está a ${m} metros al ${d} de aquí.`,
+    cat: { A: 'Es prioridad A: hay una persona viva confirmada.', B: 'Es prioridad B: hay una persona viva y el rescate será largo.', C: 'Es prioridad C: puede haber una persona.' },
+    risk: (h: string) => `Cuidado ahí. ${h}`,
+    wind: (d: string, v: string) => `El viento viene del ${d}, a ${v} m/s. Aprovéchelo para el perro.`,
+    signals: 'Un toque largo es silencio y alto. Tres cortos, evacúe de inmediato.',
+    report: 'Pinte el resultado y repórtelo por radio antes de cambiar de área.',
+    any: '¿Alguna pregunta?',
+    more: '¿Algo más?',
+    go: 'Recibido. Entramos.',
+    bye: 'Cuídense. Las indicaciones quedan en su celular.',
+    goLabel: 'Recibido, entramos',
+    back: 'Bienvenidos de vuelta. ¿Cómo quedó el sector?',
+    done: (n: number, p: number) => `Las ${n} áreas quedaron trabajadas. ${p === 0 ? 'No localizamos a nadie.' : p === 1 ? 'Localizamos a una persona viva.' : `Localizamos a ${p} personas vivas.`}`,
+    pending: (c: string) => `Bien hecho. El equipo de extracción sigue en ${c}, ya no los necesitan ahí.`,
+    noPending: 'Bien hecho. Ya están con el equipo médico.',
+    rest: 'Revise al perro, dele agua y descansen. Se lo ganaron.',
+    exercise: 'Ejercicio. Las personas y los edificios son ficticios.',
+  },
+  en: {
+    greet: 'K9 team, welcome. I am in charge of this incident.',
+    askArea: 'Which area is ours?',
+    area: (c: string, name: string, m: number, d: string) => `You start at ${c}, ${name}. It is ${m} metres ${d} of here.`,
+    now: (c: string, name: string, m: number, d: string) => `Your area is ${c}, ${name}. It is ${m} metres ${d} of here.`,
+    cat: { A: 'It is priority A: one confirmed live person.', B: 'It is priority B: one live person, and a long rescue.', C: 'It is priority C: there may be someone.' },
+    risk: (h: string) => `Take care there. ${h}`,
+    wind: (d: string, v: string) => `The wind is from the ${d}, ${v} m/s. Use it for the dog.`,
+    signals: 'One long blast means quiet and stop. Three short ones, evacuate at once.',
+    report: 'Paint the result and report it by radio before you change area.',
+    any: 'Any questions?',
+    more: 'Anything else?',
+    go: 'Copy. Going in.',
+    bye: 'Stay safe. The orders are on your phone.',
+    goLabel: 'Copy, going in',
+    back: 'Welcome back. How did the sector go?',
+    done: (n: number, p: number) => `All ${n} areas are worked. ${p === 0 ? 'We located nobody.' : p === 1 ? 'We located one live person.' : `We located ${p} live people.`}`,
+    pending: (c: string) => `Well done. The extraction team is still at ${c}, they no longer need you there.`,
+    noPending: 'Well done. They are with the medical team now.',
+    rest: 'Check the dog, give it water and get some rest. You earned it.',
+    exercise: 'Exercise. People and buildings are fictional.',
+  },
+} as const;
+
+/** What the screen needs while the orders are given in person. */
+export interface BriefView {
+  stage: 'site' | 'walk' | 'talk' | 'ask' | 'bye';
+  who: 'cmd' | 'you' | null;
+  text: string;
+  /** Opening card: place and event. */
+  title: string;
+  sub: string;
+  choices: Array<{ id: string; label: string }>;
+}
+
+export type PhoneTab = 'orders' | 'map' | 'drone';
+export interface PhoneView {
+  tab: PhoneTab;
+  title: string;
+  disclaimer: string | null;
+  lines: CommandLine[];
+  questions: Array<{ id: string; ask: string; answer: string | null }>;
+  canReplay: boolean;
+  map: SectorMap | null;
+}
+
 /** Lines that hand over one area: where it is, what is known, what can hurt you. */
 export function areaLines(a: WorkArea, lang: Language, from: [number, number], fromPost: boolean, label: string): CommandLine[] {
   const s = S[lang], o = a.orders;

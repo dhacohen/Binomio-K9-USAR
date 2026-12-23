@@ -351,7 +351,7 @@ export function vestArt(color: number, back: string): THREE.CanvasTexture {
 }
 
 const BACK_LABEL: Record<string, string> = {
-  ic: 'COMANDO', rescue: 'RESCATE', medical: 'MEDICO', engineer: 'ESTRUCTURAS', acoustic: 'BUSQUEDA', logistics: 'LOGISTICA',
+  ic: 'OPERACIONES', rescue: 'RESCATE', medical: 'MEDICO', engineer: 'ESTRUCTURAS', acoustic: 'BUSQUEDA', logistics: 'LOGISTICA',
 };
 export const SKINS = [0xd2a07e, 0xb98260, 0xe0b496, 0x96684a];
 

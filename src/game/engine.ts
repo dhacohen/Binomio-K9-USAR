@@ -14,7 +14,8 @@ import { ExtractionCrew } from './crew';
 import { SurveyDrone } from './drone';
 import { HandlerBody } from './handlerBody';
 import { ChaseCamera } from './chase';
-import { areaLines, AreaView, SectorMap, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
+import { CommandPost, Gesture, Shot } from './commandPost';
+import { areaLines, AreaView, BriefView, PhoneTab, PhoneView, SectorMap, SPOKEN, bearingWord, CommandLine, CommandPanel, COVER_NEEDED, opsFor, opsText, WorkArea } from './ops';
 import { AreaBoards } from './areaBoards';
 import {
   BreedId,
@@ -44,6 +45,19 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _mat = new THREE.Matrix4();
 const _quatA = new THREE.Quaternion();
 const _quatB = new THREE.Quaternion();
+
+interface BriefLine { who: 'cmd' | 'you'; text: string; shot: Shot; gesture: Gesture; area?: WorkArea }
+interface Brief {
+  stage: BriefView['stage'];
+  lines: BriefLine[];
+  i: number;
+  t: number;
+  need: number;
+  speaking: boolean;
+  heard: boolean;
+  final: boolean;
+  back: { pos: THREE.Vector3; yaw: number; dog: [number, number, number] } | null;
+}
 /** Seconds from kneeling: buckles open, harness clear of the dog, harness on the belt. */
 const SEND_OPEN = 1.15, SEND_LIFT = 1.75, SEND_END = 2.2;
 const _colA = new THREE.Color();
@@ -272,8 +286,12 @@ export class SARGameEngine {
   private readonly vel = new THREE.Vector2();
   private readonly workR = new THREE.Vector3();
   private readonly workL = new THREE.Vector3();
-  private errand: { path: THREE.Vector3[]; i: number; stop: number; then: (() => void) | null; t: number; end: THREE.Vector3 } | null = null;
-  private mapOpen = false;
+  private errand: { path: THREE.Vector3[]; i: number; stop: number; then: (() => void) | null; t: number; end: THREE.Vector3; best: number; still: number } | null = null;
+  /** The handler's phone: orders, map and the drone's picture. */
+  private phone: PhoneTab | null = null;
+  private get mapOpen(): boolean { return this.phone !== null; }
+  private post: CommandPost | null = null;
+  private brief: Brief | null = null;
   private climb = 0;
   private trails: { handler: Array<[number, number]>; dog: Array<[number, number]> } = { handler: [], dog: [] };
   private repliesNext: 'area' | 'stay' | 'final' = 'stay';
@@ -496,12 +514,18 @@ export class SARGameEngine {
     }
 
     this.audio.unlock();
+    if (this.brief) {
+      if (e.code === 'Escape') this.skipBrief();
+      else if (this.brief.stage === 'ask') { const c = this.briefView()!.choices, n = Number(e.code.replace('Digit', '')) - 1; if (c[n]) this.answerBrief(c[n].id); else if (e.code === 'Enter') this.answerBrief('go'); }
+      else if (e.code === 'Enter' || e.code === 'Space') this.advanceBrief();
+      if (this.brief) return;
+    }
     if (this.panel) {
       if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyO') this.confirmPanel();
       return;
     }
     if (this.mapOpen) {
-      if (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); this.toggleMap(); }
+      if (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); this.openPhone(null); }
       return;
     }
     switch (e.code) {
@@ -511,6 +535,9 @@ export class SARGameEngine {
       case 'Tab':
         e.preventDefault();
         this.toggleMap();
+        break;
+      case 'KeyE':
+        this.triggerContextAction();
         break;
       case 'KeyJ':
         this.toggleDrone();
@@ -742,7 +769,7 @@ export class SARGameEngine {
   /** Walks the handler to a point by a clear way; any touch of the stick takes over. */
   private walkTo(x: number, z: number, stop: number, then: (() => void) | null): void {
     const path = this.crew?.route(this.playerPos.clone(), x, z) ?? [new THREE.Vector3(x, this.playerPos.y, z)];
-    this.errand = { path, i: 0, stop, then, t: 0, end: new THREE.Vector3(x, this.playerPos.y, z) };
+    this.errand = { path, i: 0, stop, then, t: 0, end: new THREE.Vector3(x, this.playerPos.y, z), best: Infinity, still: 0 };
   }
 
   /** People and boards that only exist once the mission is on the ground. */
@@ -754,6 +781,13 @@ export class SARGameEngine {
     const npcs = this.world.usarNpcs.map((n): [number, number] => [n.group.position.x, n.group.position.z]);
     this.boards = new AreaBoards(this.areas, [zone.position[0], zone.position[2]], f, this.crewTeam(), this.maxAnisotropy);
     this.scene.add(this.boards.root);
+    // Officer in charge, by the command tent, with the sector on a whiteboard
+    const ic = this.world.usarNpcs.find((n) => n.role === 'ic')?.group.position ?? null;
+    const q3 = this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.7 : 1;
+    this.post = new CommandPost(f, this.playerPos, ic, [...npcs, ...this.boards.posts.map((p): [number, number] => [p[0], p[1]])], scenario.playRadius, q3, this.maxAnisotropy, 0xd2a07e);
+    this.scene.add(this.post.root);
+    this.redrawBoard();
+    npcs.push(...this.post.posts.map((p): [number, number] => [p[0], p[1]]), [this.post.spot.x, this.post.spot.z]);
     // Staging area: behind the handler's right shoulder, where three people and a litter fit
     const s = Math.sin(zone.yaw), c = Math.cos(zone.yaw);
     let home: THREE.Vector3 | null = null;
@@ -777,13 +811,16 @@ export class SARGameEngine {
     this.scene.add(this.body3.root);
     this.body3.place(this.playerPos, this.playerYaw + Math.PI, this.groundAt);
     this.trails = { handler: [], dog: [] };
-    this.mapOpen = false;
+    this.phone = null;
   }
 
   private clearField(): void {
     this.leaveDrone();
     this.audio.setDrone(0);
     if (this.drone) { this.scene.remove(this.drone.root, this.drone.crew); this.drone.dispose(); this.drone = null; }
+    this.brief = null;
+    this.audio.voice.stop();
+    if (this.post) { this.scene.remove(this.post.root); this.post.dispose(); this.post = null; }
     if (this.body3) { this.scene.remove(this.body3.root); this.body3.dispose(); this.body3 = null; }
     if (this.crew) { this.scene.remove(this.crew.root); this.crew.dispose(); this.crew = null; }
     if (this.boards) { this.scene.remove(this.boards.root); this.boards.dispose(); this.boards = null; }
@@ -821,7 +858,7 @@ export class SARGameEngine {
 
   private showPanel(p: CommandPanel): void {
     this.panel = p;
-    this.mapOpen = false;
+    this.phone = null;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     for (const k of Object.keys(this.keys)) this.keys[k] = false;
@@ -829,15 +866,28 @@ export class SARGameEngine {
     this.emitHud();
   }
 
-  public toggleMap(): void {
-    if (this.phase !== 'playing' || this.panel) return;
-    this.mapOpen = !this.mapOpen;
-    if (this.mapOpen) {
+  /** Takes the phone out on a given screen, or puts it away. */
+  public openPhone(tab: PhoneTab | null): void {
+    if (this.phase !== 'playing' || this.panel || this.brief) return;
+    if (tab && this.cameraMode === 'drone') { this.drone?.recall(); this.leaveDrone(); }
+    this.phone = tab;
+    if (tab) {
       this.touchMoveX = this.touchMoveY = 0;
       for (const k of Object.keys(this.keys)) this.keys[k] = false;
       if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
     }
     this.emitHud();
+  }
+
+  public toggleMap(): void { this.openPhone(this.phone ? null : 'map'); }
+
+  private phoneView(): PhoneView | null {
+    if (!this.phone) return null;
+    const o = this.ordersContent();
+    return {
+      tab: this.phone, title: o.title, disclaimer: SCENARIOS[this.scenarioId].isTraining ? null : opsText(this.language).exercise, lines: o.lines, questions: o.questions,
+      canReplay: this.k9State === 'heel' && !this.send && !!this.post, map: this.phone === 'map' ? this.mapData() : null,
+    };
   }
 
   private mapData(): SectorMap {
@@ -875,7 +925,8 @@ export class SARGameEngine {
 
   /** Asks the pilot for the drone, or gives its camera back. */
   public toggleDrone(): void {
-    if (this.phase !== 'playing' || this.panel || !this.drone || this.send) return;
+    if (this.phase !== 'playing' || this.panel || this.brief || !this.drone || this.send) return;
+    this.phone = null;
     const txt = UI_TEXT[this.language], d = this.drone;
     if (this.cameraMode === 'drone') { d.recall(); this.leaveDrone(); this.emitHud(); return; }
     if (d.flying) {
@@ -923,49 +974,269 @@ export class SARGameEngine {
     if (!d.flying) { this.audio.setDrone(0); this.showRadio(UI_TEXT[this.language].msgDroneHome, 'success', 3.4); }
   }
 
-  /** Orders from the incident commander: situation, assignment, risk, signals. Can be read again at any time. */
-  public openOrders(): void {
-    const a = this.area;
-    if (this.phase !== 'playing' || !a || this.send) return;
-    const o = opsFor(SCENARIOS[this.scenarioId]), L = this.language, t = opsText(L);
-    const base = this.makePanel('orders', '', [], '').base;
-    const from: [number, number] = [this.playerPos.x, this.playerPos.z];
-    const first = this.missionElapsed < 1;
-    const [wx, wz] = this.windVector();
-    // The painted panel stands on the open side of each structure
-    const mk = this.world!.victimNodes[a.node].spec.markingOffset;
-    const answers: Record<string, string> = { entered: o.entered[L], utilities: o.utilities[L], where: t.where(bearingWord(mk[0] - a.x, mk[2] - a.z, L)) };
-    this.showPanel(this.makePanel(
-      'orders', t.ordersTitle,
-      [
+  /** What command has told the pair so far, as it reads on the phone. */
+  private ordersContent(): { title: string; lines: CommandLine[]; questions: PhoneView['questions'] } {
+    const t = opsText(this.language), L = this.language, a = this.area, o = opsFor(SCENARIOS[this.scenarioId]);
+    if (!a) return { title: t.ordersTitle, lines: [], questions: [] };
+    const [wx, wz] = this.windVector(), first = this.areaIdx === 0 && this.missionElapsed < 1;
+    const base = this.basePoint(), answers = this.answersFor(a);
+    const all = this.areas.every((q) => q.state === 'worked');
+    return {
+      title: t.ordersTitle,
+      lines: [
         { tone: 'body', label: t.situation, text: o.situation[L] },
-        ...areaLines(a, L, first ? base : from, first, t.assignment),
+        ...(all ? [{ tone: 'order' as const, label: t.command, text: t.final }] : areaLines(a, L, first ? base : [this.playerPos.x, this.playerPos.z], first, t.assignment)),
         { tone: 'body', label: t.wind, text: `${L === 'es' ? 'Del' : 'From the'} ${bearingWord(-wx, -wz, L)}, ${this.windSpeedMs.toFixed(0)} m/s.` },
         { tone: 'body', label: t.signals, text: t.signalText },
         { tone: 'body', label: t.report, text: t.reportText },
       ],
-      first ? t.ready : UI_TEXT[L].resume,
-      [['entered', t.askEntered], ['utilities', t.askUtilities], ['where', t.askWhere]].map(([id, ask]) => ({ id, ask, answer: this.asked[id] ? answers[id] : null }))
-    ));
+      questions: all ? [] : this.questionList().map(([id, ask]) => ({ id, ask, answer: this.asked[id] ? answers[id] : null })),
+    };
   }
 
+  private questionList(): Array<[string, string]> {
+    const t = opsText(this.language);
+    return [['entered', t.askEntered], ['utilities', t.askUtilities], ['where', t.askWhere]];
+  }
+
+  private answersFor(a: WorkArea): Record<string, string> {
+    const L = this.language, o = opsFor(SCENARIOS[this.scenarioId]), mk = this.world!.victimNodes[a.node].spec.markingOffset;
+    // The painted panel stands on the open side of each structure
+    return { entered: o.entered[L], utilities: o.utilities[L], where: opsText(L).where(bearingWord(mk[0] - a.x, mk[2] - a.z, L)) };
+  }
+
+  private basePoint(): [number, number] {
+    const zones = getDeploymentZones(SCENARIOS[this.scenarioId]), z = zones.find((q) => q.id === this.deploymentZoneId) ?? zones[0];
+    return [z.position[0], z.position[2]];
+  }
+
+  /** The officer's whiteboard follows the operation. */
+  private redrawBoard(): void {
+    const [wx, wz] = this.windVector();
+    this.post?.draw(this.areas, this.areas.every((a) => a.state === 'worked') ? null : this.area?.code ?? null, this.basePoint(), Math.atan2(wx, -wz), this.language, SCENARIOS[this.scenarioId].name[this.language]);
+  }
+
+  // ---------------------------------------------------------------- orders in person
+
+  private briefLines(): BriefLine[] {
+    const t = SPOKEN[this.language], L = this.language, a = this.area!, o = opsFor(SCENARIOS[this.scenarioId]), at = this.post!.at;
+    const dx = a.x - at.x, dz = a.z - at.z, m = Math.round(Math.hypot(dx, dz)), d = bearingWord(dx, dz, L);
+    const [wx, wz] = this.windVector(), first = this.areaIdx === 0;
+    const name = a.orders.name[L], low = name.charAt(0).toLowerCase() + name.slice(1);
+    return [
+      { who: 'cmd', text: t.greet, shot: 'wide', gesture: 'greet' },
+      { who: 'cmd', text: o.situation[L], shot: 'ots', gesture: 'open' },
+      { who: 'you', text: t.askArea, shot: 'you', gesture: 'rest' },
+      { who: 'cmd', text: (first ? t.area : t.now)(a.code, low, m, d), shot: 'board', gesture: 'point', area: a },
+      { who: 'cmd', text: `${t.cat[a.orders.category]} ${a.orders.intel[L]}`, shot: 'close', gesture: 'open' },
+      { who: 'cmd', text: t.risk(a.orders.hazard[L]), shot: 'board', gesture: 'point', area: a },
+      { who: 'cmd', text: t.wind(bearingWord(-wx, -wz, L), this.windSpeedMs.toFixed(0)), shot: 'dog', gesture: 'open' },
+      { who: 'cmd', text: t.signals, shot: 'close', gesture: 'warn' },
+      { who: 'cmd', text: t.report, shot: 'two', gesture: 'open' },
+      { who: 'cmd', text: t.any, shot: 'ots', gesture: 'rest' },
+    ];
+  }
+
+  private startBrief(replay: boolean): void {
+    if (!this.post) return;
+    this.phone = null;
+    this.brief = { stage: replay ? 'talk' : 'site', lines: [], i: 0, t: 0, need: 0, speaking: false, heard: false, final: false, back: null };
+    if (replay) {
+      this.brief.back = { pos: this.playerPos.clone(), yaw: this.playerYaw, dog: [this.body.x, this.body.z, this.body.yaw] };
+      const q = this.post.spot;
+      this.playerPos.copy(q);
+      this.vel.set(0, 0);
+      this.playerYaw = Math.atan2(-(this.post.at.x - q.x), -(this.post.at.z - q.z));
+      const c = Math.cos(this.playerYaw), n = Math.sin(this.playerYaw), kx = q.x - c * 0.95 - n * 0.4, kz = q.z + n * 0.95 - c * 0.4;
+      this.body.place(kx, kz, this.playerYaw + Math.PI, this.world!.groundHeightAt(kx, kz));
+      this.syncK9();
+      this.body3?.place(this.playerPos, this.playerYaw + Math.PI, this.groundAt);
+      this.beginTalk();
+    } else this.post.cut('site');
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
+    this.emitHud();
+  }
+
+  private beginTalk(): void {
+    const b = this.brief;
+    if (!b || b.lines.length) return;
+    this.errand = null;
+    this.vel.set(0, 0);
+    b.stage = 'talk';
+    b.lines = this.briefLines();
+    b.i = -1;
+    this.nextLine();
+  }
+
+  private nextLine(): void {
+    const b = this.brief!;
+    b.i++;
+    b.t = 0;
+    const l = b.lines[b.i];
+    if (!l) {
+      if (b.stage === 'bye') { if (b.final) { this.brief = null; this.audio.voice.stop(); this.finishMission(); } else this.finishBrief(); return; }
+      b.stage = 'ask';
+      b.i = b.lines.length - 1;
+      this.emitHud();
+      return;
+    }
+    this.post!.cut(l.shot);
+    this.post!.say(l.gesture, l.area);
+    if (l.who === 'you') this.body3?.trigger('nod');
+    b.need = 0.9 + l.text.length * 0.052;
+    b.heard = this.audio.voice.say(l.text, this.language, l.who, () => { if (this.brief === b) b.speaking = false; });
+    b.speaking = b.heard;
+    this.emitHud();
+  }
+
+  /** A tap on the scene: next line. */
+  public advanceBrief(): void {
+    const b = this.brief;
+    if (!b) return;
+    this.audio.unlock();
+    if (b.stage === 'site') { b.t = 99; return; }
+    if (b.stage === 'talk' || b.stage === 'bye') this.nextLine();
+  }
+
+  /** One of the handler's questions, or the go-ahead. */
+  public answerBrief(id: string): void {
+    const b = this.brief, a = this.area;
+    if (!b || b.stage !== 'ask' || !a) return;
+    const t = SPOKEN[this.language];
+    if (id === 'go') {
+      b.stage = 'bye';
+      b.lines = [{ who: 'you', text: t.go, shot: 'you', gesture: 'rest' }, { who: 'cmd', text: t.bye, shot: 'two', gesture: 'open' }];
+    } else {
+      const q = this.questionList().find(([k]) => k === id);
+      if (!q) return;
+      this.asked[id] = true;
+      b.stage = 'talk';
+      b.lines = [
+        { who: 'you', text: q[1], shot: 'you', gesture: 'rest' },
+        { who: 'cmd', text: this.answersFor(a)[id], shot: id === 'where' ? 'board' : 'close', gesture: id === 'where' ? 'point' : 'open', area: id === 'where' ? a : undefined },
+        { who: 'cmd', text: t.more, shot: 'ots', gesture: 'rest' },
+      ];
+    }
+    b.i = -1;
+    this.nextLine();
+  }
+
+  public skipBrief(): void {
+    if (!this.brief) return;
+    if (this.brief.final) { this.brief = null; this.audio.voice.stop(); this.finishMission(); } else this.finishBrief();
+  }
+
+  /** Back at the post: the pair tells the officer how the sector was left. */
+  private closingTalk(): void {
+    if (!this.post || this.brief) return;
+    const t = SPOKEN[this.language], open = this.areas.filter((a) => a.result === 'found' && a.extraction !== 'done').map((a) => a.code);
+    this.phone = null;
+    if (this.k9State !== 'heel') this.issueCommand('recall');
+    this.brief = { stage: 'bye', lines: [
+      { who: 'cmd', text: t.back, shot: 'wide', gesture: 'greet' },
+      { who: 'you', text: t.done(this.areas.length, this.areas.filter((a) => a.result === 'found').length), shot: 'you', gesture: 'rest' },
+      { who: 'cmd', text: open.length ? t.pending(open.join(', ')) : t.noPending, shot: 'close', gesture: 'open' },
+      { who: 'cmd', text: t.rest, shot: this.k9State === 'heel' ? 'dog' : 'two', gesture: 'open' },
+    ], i: -1, t: 0, need: 0, speaking: false, heard: false, final: true, back: null };
+    this.errand = null;
+    this.vel.set(0, 0);
+    this.nextLine();
+  }
+
+  public replayBrief(): void {
+    if (this.phase !== 'playing' || this.brief || this.panel || this.k9State !== 'heel' || this.send) return;
+    this.startBrief(true);
+  }
+
+  private finishBrief(): void {
+    const b = this.brief!, a = this.area;
+    this.audio.voice.stop();
+    this.brief = null;
+    this.errand = null;
+    if (b.back) {
+      this.playerPos.copy(b.back.pos);
+      this.playerYaw = b.back.yaw;
+      this.body.place(b.back.dog[0], b.back.dog[1], b.back.dog[2], this.world!.groundHeightAt(b.back.dog[0], b.back.dog[1]));
+      this.syncK9();
+    } else if (a) {
+      // The view opens onto the ground they are sent to
+      this.playerYaw = Math.atan2(-(a.x - this.playerPos.x), -(a.z - this.playerPos.z));
+      this.playerPitch = -0.05;
+      this.showRadio(`${a.code} · ${a.orders.name[this.language]}`, 'neutral', 4);
+    }
+    this.body3?.place(this.playerPos, this.playerYaw + Math.PI, this.groundAt);
+    this.chase.reset();
+    this.audio.playRadioConfirm(true);
+    this.emitHud();
+  }
+
+  private updateBrief(dt: number): void {
+    const b = this.brief, post = this.post;
+    if (!post || !this.world) return;
+    const talking = b !== null && (b.stage === 'talk' || b.stage === 'bye');
+    const l = talking ? b.lines[b.i] : null;
+    const mouth = l && (b!.speaking || (!b!.heard && b!.t < b!.need - 0.7)) ? 1 : 0;
+    const eye = this.body3 && this.body3.actor.placed ? this.body3.actor.eye(this.eyeB) : this.eyeB.copy(this.playerPos).setY(this.playerPos.y + 1.6);
+    post.updateOfficer(dt, this.elapsedTotal, l?.who === 'cmd' ? mouth : 0, eye, this.k9Pos, b !== null && b.stage !== 'site' && b.stage !== 'walk');
+    this.youTalk = l?.who === 'you' ? mouth : 0;
+    if (!b) return;
+    b.t += dt;
+    if (b.stage === 'site' && b.t > 3.6) {
+      b.stage = 'walk';
+      b.t = 0;
+      this.chase.reset();
+      this.walkTo(post.spot.x, post.spot.z, 0.3, () => this.beginTalk());
+    } else if (b.stage === 'walk') {
+      const d = Math.hypot(post.spot.x - this.playerPos.x, post.spot.z - this.playerPos.z);
+      if (d < 0.75) this.beginTalk();
+      else if (!this.errand && this.vel.length() < 0.05 && b.t > 3) { b.t = 0; this.walkTo(post.spot.x, post.spot.z, 0.3, () => this.beginTalk()); }
+      else if (this.vel.length() > 0.05) b.t = Math.min(b.t, 1);
+    } else if (talking && b.t > b.need && !b.speaking) this.nextLine();
+    else if (talking && b.t > 16) this.nextLine();
+    if (!this.brief || this.brief.stage === 'walk') return;
+    if (this.brief.stage !== 'site') {
+      const want = Math.atan2(-(post.at.x - this.playerPos.x), -(post.at.z - this.playerPos.z));
+      this.playerYaw += Math.atan2(Math.sin(want - this.playerYaw), Math.cos(want - this.playerYaw)) * Math.min(1, dt * 5);
+    }
+    const a = this.area;
+    post.updateCamera(dt, this.elapsedTotal, this.playerPos, this.k9Pos, _vecA.set(a?.x ?? 0, 0, a?.z ?? 0), this.camera.aspect);
+  }
+
+  private readonly eyeB = new THREE.Vector3();
+  private youTalk = 0;
+  private get cine(): boolean { return this.brief !== null && this.brief.stage !== 'walk'; }
+
+  private briefView(): BriefView | null {
+    const b = this.brief;
+    if (!b) return null;
+    const l = b.lines[b.i], sc = SCENARIOS[this.scenarioId], L = this.language;
+    return {
+      stage: b.stage, who: b.stage === 'site' || b.stage === 'walk' ? null : l?.who ?? null, text: b.stage === 'site' || b.stage === 'walk' ? '' : l?.text ?? '',
+      title: sc.name[L], sub: sc.isTraining ? sc.region[L] : `${sc.referenceEvent[L]}. ${SPOKEN[L].exercise}`,
+      choices: b.stage === 'ask' ? [...this.questionList().filter(([id]) => !this.asked[id]).map(([id, label]) => ({ id, label })), { id: 'go', label: SPOKEN[L].goLabel }] : [],
+    };
+  }
+
+  public setVoice(on: boolean): void { this.audio.voice.setEnabled(on); this.emitHud(); }
+
   public askCommand(id: string): void {
-    if (this.panel?.kind !== 'orders') return;
+    if (this.phone !== 'orders') return;
     this.asked[id] = true;
     this.audio.playRadioConfirm(true);
-    this.openOrders();
+    this.body3?.trigger('radio');
+    this.emitHud();
   }
 
   /** Radio button: the report if there is something to report, otherwise the current orders. */
   public openRadio(): void {
-    if (this.phase !== 'playing' || this.panel) return;
+    if (this.phase !== 'playing' || this.panel || this.brief) return;
     this.handlerRig.triggerRadio();
     this.body3?.trigger('radio');
     this.audio.playRadioConfirm(true);
     const list = this.unreported();
     if (!list.length) {
       if (this.areas.every((a) => a.state === 'worked')) this.showFinal();
-      else this.openOrders();
+      else this.openPhone('orders');
       return;
     }
     const t = opsText(this.language);
@@ -984,7 +1255,6 @@ export class SARGameEngine {
     if (p.kind === 'report') { this.sendReport(); return; }
     if (p.kind === 'final') { this.finishMission(); return; }
     this.audio.playRadioConfirm(true);
-    if (p.kind === 'orders' && this.missionElapsed < 1) this.showRadio(`${this.area?.code} · ${this.area?.orders.name[this.language]}`, 'neutral', 4);
     this.emitHud();
   }
 
@@ -1047,13 +1317,11 @@ export class SARGameEngine {
       this.repliesNext = 'stay';
       if (was && !lines.some((l) => l.tone === 'risk')) say(t.keep(was.code));
     }
+    this.redrawBoard();
     if (this.repliesNext === 'final') {
       const open = this.areas.filter((a) => a.result === 'found' && a.extraction !== 'done').map((a) => a.code);
-      if (open.length) {
-        // The last litter is still coming out: the operation is closed once it is handed over
-        lines.push({ tone: 'order', label: t.command, text: t.finalPending(open.join(', ')) });
-        this.showPanel(this.makePanel('reply', t.command, lines, t.go));
-      } else this.showFinal(lines);
+      lines.push({ tone: 'order', label: t.command, text: open.length ? t.finalPending(open.join(', ')) : t.final });
+      this.showPanel(this.makePanel('reply', t.command, lines, t.go));
     } else this.showPanel(this.makePanel('reply', t.command, lines, t.go));
   }
 
@@ -1098,7 +1366,6 @@ export class SARGameEngine {
         if (!this.panel) this.showRadio(UI_TEXT[this.language].msgExtracted.replace('{c}', a.code), 'success', 4);
       }
     });
-    if (!this.panel && this.areas.length && this.areas.every((a) => a.state === 'worked' && (a.result === 'clear' || a.extraction === 'done')) && !this.crew.busy) this.showFinal();
   }
 
   /** Air velocity (m/s) in world axes; the compass gives where the wind comes FROM. */
@@ -1266,7 +1533,7 @@ export class SARGameEngine {
 
   /** Turns the handler's head, or the drone and its camera while the pilot is showing it. */
   private look(dx: number, dy: number): void {
-    if (this.mapOpen) return;
+    if (this.mapOpen || this.cine) return;
     if (this.cameraMode === 'drone' && this.drone) {
       this.drone.yaw -= dx;
       this.drone.pitch = THREE.MathUtils.clamp(this.drone.pitch - dy, -1.5, 0.05);
@@ -1285,7 +1552,26 @@ export class SARGameEngine {
   public triggerContextAction(): void {
     this.audio.unlock();
     if (this.cameraMode === 'drone' || this.mapOpen) return;
-    if (this.contextualPrompt?.action === 'mark') {
+    const act = this.contextualPrompt?.action, a = this.area;
+    if (act === 'brace') {
+      this.issueCommand('stay');
+      if (!this.crouching) { this.crouching = true; this.braced = true; }
+      return;
+    }
+    if (act === 'base' && this.post) { this.walkTo(this.post.spot.x, this.post.spot.z, 0.4, () => this.closingTalk()); return; }
+    if (act === 'send') { this.issueCommand('search'); return; }
+    if (act === 'dog') { this.walkTo(this.k9Pos.x, this.k9Pos.z, 1.7, null); return; }
+    if ((act === 'go' || act === 'panel') && a && this.world) {
+      const mk = this.world.victimNodes[a.node].spec.markingOffset;
+      if (act === 'panel') this.walkTo(mk[0], mk[2], 1.3, null);
+      else {
+        // To the open side of the area, a few steps short of the rubble
+        const dx = mk[0] - a.x, dz = mk[2] - a.z, d = Math.hypot(dx, dz) || 1, r = a.r * 0.85;
+        this.walkTo(a.x + (dx / d) * r, a.z + (dz / d) * r, 1.2, null);
+      }
+      return;
+    }
+    if (act === 'mark') {
       this.tryMarkNearbyVoid();
     } else if (this.contextualPrompt?.action === 'report') {
       this.openRadio();
@@ -1303,7 +1589,7 @@ export class SARGameEngine {
 
   /** Beside the handler, through the handler's eyes, or through the dog's. */
   public setView(view: CameraViewMode): void {
-    if (this.phase !== 'playing' || !this.k9 || view === this.cameraMode || view === 'drone') return;
+    if (this.phase !== 'playing' || !this.k9 || view === this.cameraMode || view === 'drone' || this.cine) return;
     if (this.cameraMode === 'drone') this.drone?.recall();
     this.cameraMode = view;
     if (view !== 'k9_cam') { this.ownView = view as 'handler' | 'side'; this.chase.reset(); }
@@ -1338,7 +1624,7 @@ export class SARGameEngine {
     // Start dog at heel ready for handler command
     this.k9Command = 'recall';
     this.k9State = 'heel';
-    this.openOrders();
+    this.startBrief(false);
   }
 
   public setPaused(paused: boolean): void {
@@ -1361,11 +1647,12 @@ export class SARGameEngine {
   }
 
   public issueCommand(cmd: K9Command): void {
-    if (this.phase !== 'playing' || !this.world || !this.k9 || this.panel) return;
+    if (this.phase !== 'playing' || !this.world || !this.k9 || this.panel || this.brief) return;
     this.audio.unlock();
     this.handlerRig.triggerRadio();
     this.body3?.trigger('radio');
     const txt = UI_TEXT[this.language];
+    if (cmd !== 'confirm' && cmd !== 'bark') this.k9RewardTimer = 0;
 
     // Obedience and distance set how fast the dog answers a new order
     const breedStats = BREEDS[this.breedId].stats;
@@ -1505,8 +1792,8 @@ export class SARGameEngine {
     this.emitHud();
   }
 
-  public tryMarkNearbyVoid(): void {
-    if (this.phase !== 'playing' || !this.world || this.panel) return;
+  public tryMarkNearbyVoid(near = false): void {
+    if (this.phase !== 'playing' || !this.world || this.panel || this.brief) return;
     const txt = UI_TEXT[this.language];
     const node = this.findNearestVictimNode(7.0, (v) => !v.marked && this.isLocated(v));
     const clear = node ? null : this.clearableArea();
@@ -1517,6 +1804,14 @@ export class SARGameEngine {
       return;
     }
     const target = node ?? this.world.victimNodes[clear!.node];
+    // Paint reaches as far as an arm does: first walk up to the panel
+    const mk = target.spec.markingOffset;
+    if (this.body3 && !near && Math.hypot(mk[0] - this.playerPos.x, mk[2] - this.playerPos.z) > 1.9) {
+      this.walkTo(mk[0], mk[2], 1.25, () => this.tryMarkNearbyVoid(true));
+      this.emitHud();
+      return;
+    }
+    this.vel.set(0, 0);
     const area = this.areaOf(this.world.victimNodes.indexOf(target));
 
     this.trainingSteps.markInsarag = true;
@@ -1562,7 +1857,7 @@ export class SARGameEngine {
     return v.spec.isLive && (v.confirmed || v.beaconLight.visible);
   }
 
-  private handleConfirmAction(): void {
+  private handleConfirmAction(near = false): void {
     if (!this.world) return;
     const txt = UI_TEXT[this.language];
 
@@ -1576,6 +1871,12 @@ export class SARGameEngine {
       return;
     }
 
+    // Close to the dog before saying yes: the handler listens and looks from there
+    const gap = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
+    if (this.body3 && !near && this.k9State === 'alerting' && gap > 2.3) {
+      this.walkTo(this.k9Pos.x, this.k9Pos.z, 1.5, () => this.handleConfirmAction(true));
+      return;
+    }
     if (node.spec.isLive) {
       if (!node.confirmed) {
         node.confirmed = true;
@@ -1591,7 +1892,7 @@ export class SARGameEngine {
         // The find is paid at the source with the dog's toy, then it returns to the handler
         if (this.k9Command !== 'stay') {
           this.k9State = 'rewarded';
-          this.k9RewardTimer = 4.2;
+          this.k9RewardTimer = 5.4;
           this.k9Command = 'recall';
           this.k9ActiveVictim = null;
         }
@@ -1703,7 +2004,8 @@ export class SARGameEngine {
         victimsConfirmed: found,
         areasWorked: this.areas.filter((a) => a.state === 'worked').length,
         areasTotal: this.areas.length,
-        extracted: this.areas.filter((a) => a.extraction === 'done').length,
+        // The litter still on its way out counts: that team finishes on its own
+        extracted: this.areas.filter((a) => a.extraction !== 'none').length,
         victimsTotal: liveNodes.length,
         markingsPainted: this.world.victimNodes.filter((v) => v.marked).length,
         falseAlerts: this.falseAlerts,
@@ -1788,6 +2090,11 @@ export class SARGameEngine {
       const r = Math.hypot(p.x, p.z);
       if (r > maxR) { p.x *= maxR / r; p.z *= maxR / r; }
     }
+    // Nor through the people and gear of the command post
+    for (const [x, z, q] of [...(this.post?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.22]] : [])]) {
+      const d = Math.hypot(p.x - x, p.z - z), min = q + 0.2;
+      if (d < min && d > 1e-3) { p.x = x + ((p.x - x) / d) * min; p.z = z + ((p.z - z) / d) * min; }
+    }
     // Gives way to a dog that has nowhere to step aside
     this.body.setPeople([[p.x, p.z, 0.24]]);
     if (this.body.yieldTo(1 / 60)) {
@@ -1865,7 +2172,7 @@ export class SARGameEngine {
       this.envBakes.shift();
       this.sky.bakeEnvironment(this.scene);
     }
-    const eye = this.phase !== 'playing' || this.cameraMode === 'handler' ? this.camera : this.cameraMode === 'side' ? this.chase.camera : this.k9Camera;
+    const eye = this.cine && this.post ? this.post.camera : this.phase !== 'playing' || this.cameraMode === 'handler' ? this.camera : this.cameraMode === 'side' ? this.chase.camera : this.k9Camera;
     this.precip.update(
       dt, this.elapsedTotal, eye.position, w.precipitation, wvx, wvz, this.skyLight,
       this.renderer.domElement.height
@@ -2019,6 +2326,7 @@ export class SARGameEngine {
   }
 
   private footing = 1;
+  private readonly eyeA = new THREE.Vector3();
 
   private footfall(strength: number): void {
     const surf = this.weatherId === 'alpine_snow' ? 'snow' : this.scenarioId === 'hatay' ? 'concrete' : 'gravel';
@@ -2030,7 +2338,9 @@ export class SARGameEngine {
     const e = this.errand!, p = this.playerPos;
     e.t += dt;
     const left = Math.hypot(e.end.x - p.x, e.end.z - p.z);
-    if (left < e.stop || e.t > 14) {
+    // No way to get closer: this is as near as a person can stand
+    if (this.moveSpeed > 0.4) e.still = Math.max(0, e.still - dt); else e.still += dt;
+    if (left < e.stop || e.t > 40 || e.still > 1.1) {
       this.errand = null;
       e.then?.();
       return [0, 0];
@@ -2048,17 +2358,22 @@ export class SARGameEngine {
   private updateBody(dt: number): void {
     const b = this.body3;
     if (!b || !this.world) return;
+    // Legs follow what was really walked, not what the stick asked for
+    const mx = (this.playerPos.x - this.lastPos.x) / Math.max(dt, 1e-3), mz = (this.playerPos.z - this.lastPos.y) / Math.max(dt, 1e-3), jump = Math.hypot(mx, mz) > 9;
+    this.lastPos.set(this.playerPos.x, this.playerPos.z);
+    this.shown.x = THREE.MathUtils.damp(this.shown.x, jump ? 0 : mx, 14, dt);
+    this.shown.y = THREE.MathUtils.damp(this.shown.y, jump ? 0 : mz, 14, dt);
     const s = this.send, near = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
     b.actor.onStep = (k) => this.footfall(k);
     b.update(dt, {
-      pos: this.playerPos, vx: this.vel.x, vz: this.vel.y, aim: this.playerYaw + Math.PI, crouching: this.crouching, shock: this.aftershockActive,
+      pos: this.playerPos, vx: this.shown.x, vz: this.shown.y, aim: this.playerYaw + Math.PI, crouching: this.crouching, shock: this.aftershockActive,
       dog: this.k9Pos, dogNear: near, rewarding: this.k9State === 'rewarded', watering: this.k9State === 'hydrating',
-      phone: this.mapOpen, talkRadio: this.panel !== null, talk: 0,
+      phone: this.mapOpen, talkRadio: this.panel !== null, talk: this.youTalk,
       hands: s && s.t > 0 && s.t < SEND_LIFT + 0.25 ? { right: this.workR, left: this.workL, w: 1 } : null,
-      eye: null, ground: this.groundAt,
+      eye: this.brief && this.brief.stage !== 'site' && this.brief.stage !== 'walk' && this.post ? this.post.officer.eye(this.eyeA) : null, ground: this.groundAt,
     }, this.elapsedTotal);
     const show = this.phase === 'playing' || this.phase === 'paused';
-    b.root.visible = show && (this.cameraMode !== 'handler' || false) && !(this.cameraMode === 'side' && this.chase.distance < 0.6);
+    b.root.visible = show && (this.cine || this.cameraMode !== 'handler') && !(!this.cine && this.cameraMode === 'side' && (this.chase.distance < 0.6 || this.chase.camera.position.distanceTo(b.actor.eye(this.eyeB)) < 0.85));
   }
 
   /** View from beside the handler. */
@@ -2070,17 +2385,23 @@ export class SARGameEngine {
     const dogSide = Math.sign((this.k9Pos.x - px) * -c + (this.k9Pos.z - pz) * n) || 1;
     this.chase.update(dt, {
       pos: this.playerPos, eye: this.crouching ? 1.15 : 1.62, yaw: this.playerYaw, pitch: this.playerPitch, dog: this.k9Pos, field: this.world.solids,
-      bodies: [...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...this.world.usarNpcs.map((q): [number, number, number] => [q.group.position.x, q.group.position.z, 0.24])],
+      bodies: [...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...this.world.usarNpcs.map((q): [number, number, number] => [q.group.position.x, q.group.position.z, 0.24]), ...(this.post?.posts ?? [])],
       close: this.closeUp, dogSide, aspect: this.camera.aspect,
     });
   }
 
   private closeUp = 0;
+  private braced = false;
+  private pushing = 0;
+  private lunge = 0;
+  /** Ground actually covered, which is what legs should show. */
+  private readonly shown = new THREE.Vector2();
+  private readonly lastPos = new THREE.Vector2();
 
   private updatePlayer(dt: number): void {
     const kbForward = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
     const kbStrafe = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
-    const hold = this.panel || this.mapOpen || this.cameraMode === 'drone';
+    const hold = this.panel || this.mapOpen || this.cine || this.cameraMode === 'drone';
     const forward = hold ? 0 : kbForward !== 0 ? kbForward : this.touchMoveY;
     const strafe = hold ? 0 : kbStrafe !== 0 ? kbStrafe : this.touchMoveX;
     const sprinting =
@@ -2121,10 +2442,26 @@ export class SARGameEngine {
       this.playerPos.x += this.vel.x * dt;
       this.playerPos.z += this.vel.y * dt;
       this.settlePlayer(ox, oz);
-      const made = Math.hypot(this.playerPos.x - ox, this.playerPos.z - oz) / Math.max(dt, 1e-4), v = this.vel.length();
-      // Against a wall the legs stop too
-      if (made < v * 0.6) this.vel.multiplyScalar(Math.max(0.25, made / v));
+      let made = Math.hypot(this.playerPos.x - ox, this.playerPos.z - oz) / Math.max(dt, 1e-4);
+      const v = this.vel.length();
+      if (pace > 0.5 && made < v * 0.3 && this.world) {
+        // Caught in a corner of the rubble: a longer step to whichever side opens the way
+        const f = this.world.solids, tall = this.crouching ? 1.15 : 1.72, a0 = Math.atan2(this.vel.x, this.vel.y);
+        for (const k of [0, 0.5, -0.5, 1, -1, 1.45, -1.45]) {
+          const x = ox + Math.sin(a0 + k) * 0.2, z = oz + Math.cos(a0 + k) * 0.2;
+          if (!f.personFits(x, z, f.floor(x, z, this.playerPos.y, 0.9), tall)) continue;
+          this.playerPos.x += (x - this.playerPos.x) * Math.min(1, dt * 9);
+          this.playerPos.z += (z - this.playerPos.z) * Math.min(1, dt * 9);
+          this.lunge += dt;
+          if (this.lunge > 0.25) { this.playerPos.x = x; this.playerPos.z = z; this.lunge = 0; }
+          break;
+        }
+        made = Math.hypot(this.playerPos.x - ox, this.playerPos.z - oz) / Math.max(dt, 1e-4);
+      } else this.lunge = 0;
       this.moveSpeed = THREE.MathUtils.damp(this.moveSpeed, made, 10, dt);
+      // A dog told to stay in a narrow way makes room when its handler has to get by
+      this.pushing = pace > 0.5 && made < 0.35 && Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z) < 1.3 ? this.pushing + dt : 0;
+      if (this.pushing > 0.8 && this.k9State === 'staying') { this.k9State = 'heel'; this.k9Command = 'recall'; }
       if (!this.body3) {
         this.stepAccum += dt * (sprinting ? 2.6 : this.crouching ? 1.2 : 1.9);
         if (this.stepAccum >= 1) { this.stepAccum = 0; this.footfall(1); }
@@ -2213,7 +2550,7 @@ export class SARGameEngine {
     let look: THREE.Vector3 | null = null;
     let posture = this.brain.posture;
     this.k9ReactTimer = Math.max(0, this.k9ReactTimer - dt);
-    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : [])]);
+    body.setPeople([[this.playerPos.x, this.playerPos.z, 0.24], ...(this.crew?.bodies() ?? []), ...(this.boards?.posts ?? []), ...(this.drone ? [[this.drone.pilot.pos.x, this.drone.pilot.pos.z, 0.24] as [number, number, number]] : []), ...(this.post?.posts ?? [])]);
     // Sent into its work area the dog ranges over that area, not around the handler's boots
     const cur = this.area;
     const onArea = cur && cur.state === 'assigned' && cur.result === 'none' && Math.hypot(cur.x - this.playerPos.x, cur.z - this.playerPos.z) < cur.r + 5 ? cur : null;
@@ -2546,7 +2883,7 @@ export class SARGameEngine {
   }
 
   private updateAftershocks(dt: number): void {
-    if (this.panel && !this.aftershockActive) return; // Nothing shakes while command is on the radio
+    if ((this.panel || this.brief) && !this.aftershockActive) return; // Nothing shakes while command is on the radio
     if (SCENARIOS[this.scenarioId].isTraining) return; // Safe practice yard with zero aftershocks
     const txt = UI_TEXT[this.language];
     if (this.aftershockActive) {
@@ -2559,6 +2896,7 @@ export class SARGameEngine {
       }
       if (this.aftershockDuration <= 0) {
         this.aftershockActive = false;
+        if (this.braced) { this.crouching = false; this.braced = false; }
         this.audio.playHorn('resume');
         this.aftershockIntensity = 0;
         const [minI, maxI] = SCENARIOS[this.scenarioId].aftershockIntervalSec;
@@ -2572,7 +2910,10 @@ export class SARGameEngine {
           this.showRadio(txt.msgAftershockRisk, 'warning', 3.8);
         }
         if (this.k9State === 'aftershock_down') {
-          this.k9State = 'staying';
+          // Danger over: the dog comes back to be checked and sent again
+          this.k9State = 'heel';
+          this.k9Command = 'recall';
+          this.k9ActiveVictim = null;
         }
       }
     } else {
@@ -2592,11 +2933,21 @@ export class SARGameEngine {
 
   private updateContextualPrompt(): void {
     const txt = UI_TEXT[this.language];
+    if (this.aftershockActive) {
+      this.contextualPrompt = this.k9Command === 'stay' && this.crouching ? null : { key: 'E', label: txt.act.brace, action: 'brace' };
+      return;
+    }
+    // The find belongs to the dog first: nothing else is asked until it has had its reward
+    if (this.k9State === 'rewarded' && this.k9RewardTimer > 1.6) {
+      const d = Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z);
+      if (d < 3) { this.contextualPrompt = null; return; }
+    }
+    if (this.body3?.busyWith === 'spray') { this.contextualPrompt = null; return; }
     // Priority 1: Confirm live survivor or dismiss false pocket if dog is alerting
     if (this.k9ActiveVictim && (this.k9State === 'alerting' || this.k9State === 'false_interest')) {
       const vp = this.k9ActiveVictim.spec.position;
       if (Math.hypot(vp[0] - this.playerPos.x, vp[2] - this.playerPos.z) > 9) {
-        this.contextualPrompt = null;
+        this.contextualPrompt = this.errand ? null : { key: 'E', label: txt.act.dog, action: 'dog' };
         return;
       }
       if (this.k9ActiveVictim.spec.isLive && !this.k9ActiveVictim.confirmed) {
@@ -2640,7 +2991,42 @@ export class SARGameEngine {
       this.contextualPrompt = { key: 'M', label: `${txt.markClearPrompt} (${clear.code})`, action: 'mark' };
       return;
     }
-    this.contextualPrompt = null;
+    this.contextualPrompt = this.nextAction();
+  }
+
+  /** What a handler would do now when nothing on the ground asks for it: walk, send, or get closer. */
+  private nextAction(): ContextualPrompt | null {
+    const a = this.area, t = UI_TEXT[this.language].act;
+    if (this.brief || this.send || this.errand || !a) return null;
+    if (this.areas.every((q) => q.state === 'worked')) return this.post ? { key: 'E', label: t.base, action: 'base' } : null;
+    if (a.state !== 'assigned') return null;
+    const away = Math.hypot(a.x - this.playerPos.x, a.z - this.playerPos.z) - a.r;
+    if (a.result === 'none' && a.covered >= COVER_NEEDED && this.k9State !== 'scent_tracking' && !this.k9ActiveVictim) return { key: 'E', label: t.panel, action: 'panel' };
+    if (away > 3) return { key: 'E', label: t.go.replace('{c}', a.code), action: 'go' };
+    if ((this.k9State === 'heel' || this.k9State === 'staying') && this.k9RewardTimer <= 0) return { key: 'E', label: t.send, action: 'send' };
+    return null;
+  }
+
+  /** The same, as a line of text that is always there. */
+  private nextLineText(): string {
+    const t = UI_TEXT[this.language].next, a = this.area, act = this.contextualPrompt?.action;
+    if (this.brief) return UI_TEXT[this.language].sceneWalk;
+    if (this.send) return t.harness;
+    const put = (q: string) => q.replace('{c}', a?.code ?? '').replace('{p}', String(Math.round((a?.covered ?? 0) * 100)));
+    if (this.aftershockActive) return act === 'brace' ? t.brace : t.held;
+    if (this.areas.length && this.areas.every((q) => q.state === 'worked') && this.k9State !== 'rewarded' && act !== 'mark' && act !== 'report') return t.all;
+    const st = this.k9State;
+    if ((st === 'alerting' || st === 'false_interest') && this.k9ActiveVictim) return act === 'confirm' || act === 'false_dismiss' ? t.confirm : t.dog;
+    if (st === 'rewarded') return t.reward;
+    if (act === 'mark') return t.mark;
+    if (act === 'report') return t.report.replace('{c}', this.unreported().map((q) => q.code).join(', '));
+    if (act === 'panel') return put(t.panel);
+    if (st === 'heel' && this.k9 && !this.k9.wearsHarness && Math.hypot(this.k9Pos.x - this.playerPos.x, this.k9Pos.z - this.playerPos.z) > 3.5) return t.back;
+    if (act === 'go') return put(t.go);
+    if (st === 'scent_tracking') return t.scent;
+    if (st === 'hydrating') return t.drink;
+    if (st === 'searching' || st === 'fan_searching' || st === 'directed') return put(t.search);
+    return act === 'send' ? t.send : put(t.go);
   }
 
   private updateBriefingCamera(dt: number): void {
@@ -2698,7 +3084,10 @@ export class SARGameEngine {
       dynamicWeather: this.dynamicWeather,
       insaragPhase,
       panel: this.panel,
-      map: this.mapOpen ? this.mapData() : null,
+      phone: this.phoneView(),
+      next: this.nextLineText(),
+      brief: this.briefView(),
+      voice: { on: this.audio.voice.enabled, available: this.audio.voice.available(this.language) },
       drone: this.drone && {
         flying: this.drone.flying, returning: this.drone.returning, battery: Math.round(this.drone.battery * 100), packs: this.drone.packs,
         heightM: Math.round(this.drone.pos.y - this.world.groundHeightAt(this.drone.pos.x, this.drone.pos.z)), tiles: this.drone.seen.filter(Boolean).length,
@@ -2812,12 +3201,13 @@ export class SARGameEngine {
       this.updateBriefingCamera(dt);
       this.handlerRig.update(dt, 0, false, this.elapsedTotal, false);
     } else if (this.phase === 'playing') {
-      if (!this.panel) this.missionElapsed += dt;
+      if (!this.panel && !this.brief) this.missionElapsed += dt;
       this.updatePlayer(dt);
       this.updateK9(dt);
       this.updateSend(dt);
       this.updateBody(dt);
-      if (this.cameraMode === 'side') this.updateChase(dt);
+      this.updateBrief(dt);
+      if (this.cameraMode === 'side' && !this.cine) this.updateChase(dt);
       this.updateCoverage(dt);
       this.updateCrew(dt);
       this.updateTrails();
@@ -2887,11 +3277,24 @@ export class SARGameEngine {
     }
 
     this.k9?.setViewDistance(
-      this.phase === 'playing' && this.cameraMode === 'k9_cam' ? 0 : (this.cameraMode === 'side' && inPlay ? this.chase.camera : this.camera).position.distanceTo(this.k9Pos)
+      this.phase === 'playing' && this.cameraMode === 'k9_cam' ? 0 : (this.cine && this.post ? this.post.camera : this.cameraMode === 'side' && inPlay ? this.chase.camera : this.camera).position.distanceTo(this.k9Pos)
     );
 
     // Update & render active camera (Handler first-person OR the dog's own view)
-    if (this.phase === 'playing' && this.cameraMode === 'k9_cam' && this.k9) {
+    if (inPlay && this.cine && this.post) {
+      this.handlerRig.group.visible = false;
+      // A soft light by the camera keeps faces readable against the sky
+      const lamp = this.handlerRig.headlamp, cam = this.post.camera, by = this.brief?.stage === 'site' ? 0 : WEATHERS[this.weatherId].nightMode ? 5 : 7.5, had = lamp.intensity;
+      lamp.intensity = by;
+      lamp.distance = 7;
+      lamp.position.copy(this.camera.worldToLocal(_vecA.set(0.5, 0.35, 0).applyMatrix4(cam.matrixWorld)));
+      this.handlerRig.headlampTarget.position.copy(this.camera.worldToLocal(_vecA.set(0, 0, -6).applyMatrix4(cam.matrixWorld)));
+      this.renderer.render(this.scene, cam);
+      lamp.intensity = had;
+      lamp.distance = 42;
+      lamp.position.set(0.06, 0.1, -0.1);
+      this.handlerRig.headlampTarget.position.set(0, -0.1, -12);
+    } else if (this.phase === 'playing' && this.cameraMode === 'k9_cam' && this.k9) {
       // What the dog sees: its own eye level, without the small shakes of a head at work
       this.k9.cameraMount.getWorldPosition(this.k9CamWorldPos);
       this.k9.cameraMount.getWorldQuaternion(this.k9CamQuat);

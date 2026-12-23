@@ -1467,6 +1467,27 @@ export const UI_TEXT: Record<
     reportPrompt: string;
     markClearPrompt: string;
     utilOrders: string;
+    utilPhone: string;
+    utilMore: string;
+    viewSide: string;
+    viewEyes: string;
+    viewDog: string;
+    radioClose: string;
+    phoneTabs: Record<'orders' | 'map' | 'drone', string>;
+    phoneReplay: string;
+    phoneAsk: string;
+    phoneDroneText: string;
+    phoneDroneAsk: string;
+    phoneBatteries: string;
+    sceneSkip: string;
+    sceneTap: string;
+    sceneWalk: string;
+    voiceOn: string;
+    voiceOff: string;
+    you: string;
+    commander: string;
+    next: Record<'go' | 'send' | 'search' | 'scent' | 'dog' | 'confirm' | 'mark' | 'report' | 'panel' | 'wait' | 'harness' | 'reward' | 'drink' | 'back' | 'all' | 'brace' | 'held', string>;
+    act: Record<'go' | 'send' | 'dog' | 'panel' | 'base' | 'brace', string>;
     utilMap: string;
     utilDrone: string;
     mapTitle: string;
@@ -1538,14 +1559,14 @@ export const UI_TEXT: Record<
     changeSetup: 'Cambiar configuración',
     pausedTitle: 'Misión en pausa',
     clickToLook: 'Clic para capturar vista · o arrastra para girar',
-    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · T Vista del perro · M Marcar · O Comando · Tab Mapa · J Dron · H Ocultar',
+    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · E Siguiente paso · T Cambiar vista · Tab Celular · O Radio · J Dron · H Ocultar',
     statScent: 'Olfato',
     statSpeed: 'Velocidad',
     statStamina: 'Resistencia',
     statAgility: 'Agilidad',
     statHeat: 'Clima',
     statObedience: 'Obediencia',
-    cmdSearch: 'Avanzar',
+    cmdSearch: 'Buscar',
     cmdFanSearch: 'Abanico',
     cmdDirect: 'Dirigir',
     cmdRecall: 'Ven',
@@ -1601,8 +1622,8 @@ export const UI_TEXT: Record<
     msgStay: 'Posición mantenida. El perro espera orden.',
     msgBark: 'Orden de ladrido enviada. Escuche el eco dentro del hueco.',
     msgHydrate: 'Hidratación administrada. Baja el estrés térmico.',
-    msgMarked: 'V de víctima pintada en el acceso. Reporte a comando con [O].',
-    msgConfirmed: 'Sobreviviente confirmado y perro premiado. Pinte la V de víctima con [M].',
+    msgMarked: 'V de víctima pintada en el acceso. Reporte a comando.',
+    msgConfirmed: 'Sobreviviente confirmado y perro premiado. Pinte la V de víctima.',
     msgFalseAlert: 'Falsa alarma registrada. Verifique persistencia del ladrido.',
     msgDismissed: 'Foco de olor residual descartado correctamente.',
     msgWindCheck: 'Polvo trazador liberado para leer deriva del viento.',
@@ -1610,16 +1631,40 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Réplica finalizada. Binomio asegurado sin incidentes.',
     msgAftershockRisk: 'Réplica finalizada. Mantener al perro en espera evita lesiones.',
     msgMissionComplete: 'Sector despejado y marcado bajo metodología INSARAG.',
-    msgDogAlert: 'Ladrido sostenido en la fuente. Llegue hasta el perro y confirme con [X]. No hace falta ver a la persona.',
+    msgDogAlert: 'Ladrido sostenido en la fuente. Llegue hasta el perro y confirme. No hace falta ver a la persona.',
     msgDogInterest: 'Olfateo breve e inestable. Posible distracción: evalúe antes de marcar.',
     msgK9CamOn: 'Vista a la altura de los ojos del perro.',
     msgK9CamOff: 'Retorno a perspectiva del guía.',
-    msgMarkedClear: 'Resultado pintado: sin personas. Repórtelo a comando con [O].',
+    msgMarkedClear: 'Resultado pintado: sin personas. Repórtelo a comando.',
     msgCoverMore: '{c} cubierta al {p}%. Siga hasta que el perro la recorra casi toda.',
     msgExtracted: '{c}: persona entregada al puesto médico.',
     reportPrompt: 'Reportar a comando',
     markClearPrompt: 'Pintar área sin personas',
     utilOrders: 'Órdenes',
+    utilPhone: 'Celular',
+    utilMore: 'Más',
+    viewSide: 'Ver al guía de lado',
+    viewEyes: 'Ver por los ojos del guía',
+    viewDog: 'Ver por los ojos del perro',
+    radioClose: 'Guardar el celular',
+    phoneTabs: { orders: 'Indicaciones', map: 'Mapa', drone: 'Dron' },
+    phoneReplay: 'Volver a escuchar al jefe de comando',
+    phoneAsk: 'Preguntar por radio',
+    phoneDroneText: 'El piloto del equipo lo vuela y le comparte la cámara. Sirve para ver accesos, riesgos y armar el mapa. No ve bajo las losas: eso lo hace el perro.',
+    phoneDroneAsk: 'Pedir un vuelo',
+    phoneBatteries: 'Baterías',
+    sceneSkip: 'Saltar',
+    sceneTap: 'Toque para seguir',
+    sceneWalk: 'Preséntese con el jefe de comando',
+    voiceOn: 'Voz activada',
+    voiceOff: 'Voz apagada',
+    you: 'Usted',
+    commander: 'Jefe de comando',
+    next: {
+      go: 'Vaya a {c}', send: 'Mande al perro a buscar', search: 'El perro busca. Cubierto {p}%', scent: 'Captó olor. Déjelo trabajar', dog: 'El perro ladra. Acérquese a él', confirm: 'Ladrido sostenido. Confírmelo',
+      mark: 'Pinte el resultado en el panel', report: 'Reporte {c} a comando', panel: 'Área cubierta. Vaya al panel de {c}', wait: 'Espere al equipo de extracción', harness: 'Le quita el arnés', reward: 'Premie al perro', drink: 'El perro toma agua', back: 'El perro regresa', all: 'Sector trabajado. Vuelva con el jefe de comando', brace: 'Réplica. Perro quieto y usted agachado', held: 'Quédese así hasta que pase',
+    },
+    act: { go: 'Ir a {c}', send: 'Mandar a buscar', dog: 'Ir con el perro', panel: 'Ir al panel', base: 'Volver al puesto de comando', brace: 'Quieto y agacharse' },
     utilMap: 'Mapa',
     utilDrone: 'Dron',
     mapTitle: 'Mapa del sector',
@@ -1697,7 +1742,7 @@ export const UI_TEXT: Record<
     statAgility: 'Agility',
     statHeat: 'Climate',
     statObedience: 'Obedience',
-    cmdSearch: 'Advance',
+    cmdSearch: 'Search',
     cmdFanSearch: 'Fan',
     cmdDirect: 'Direct',
     cmdRecall: 'Recall',
@@ -1753,8 +1798,8 @@ export const UI_TEXT: Record<
     msgStay: 'Position held. Dog awaiting command.',
     msgBark: 'Bark command sent. Listen for echo inside the void.',
     msgHydrate: 'Water administered. Thermal stress decreasing.',
-    msgMarked: 'Victim V painted at the access. Report to command with [O].',
-    msgConfirmed: 'Live survivor confirmed and dog rewarded. Paint the victim V with [M].',
+    msgMarked: 'Victim V painted at the access. Report to command.',
+    msgConfirmed: 'Live survivor confirmed and dog rewarded. Paint the victim V.',
     msgFalseAlert: 'False alert logged. Verify sustained bark before calling.',
     msgDismissed: 'Residual false scent pocket properly cleared.',
     msgWindCheck: 'Tracer chalk puff released to read wind drift.',
@@ -1762,16 +1807,40 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Aftershock ended. Team secured without incident.',
     msgAftershockRisk: 'Aftershock ended. Holding Stay protects the dog from debris.',
     msgMissionComplete: 'Sector cleared and marked under INSARAG protocol.',
-    msgDogAlert: 'Sustained bark at the source. Reach the dog and confirm with [X]. You do not need to see the person.',
+    msgDogAlert: 'Sustained bark at the source. Reach the dog and confirm. You do not need to see the person.',
     msgDogInterest: 'Brief, unstable sniffing. Likely distraction—verify before calling.',
     msgK9CamOn: "View from the dog's eye level.",
     msgK9CamOff: 'Returned to handler perspective.',
-    msgMarkedClear: 'Result painted: nobody here. Report it to command with [O].',
+    msgMarkedClear: 'Result painted: nobody here. Report it to command.',
     msgCoverMore: '{c} is {p}% covered. Keep going until the dog has worked nearly all of it.',
     msgExtracted: '{c}: person handed over to the medical post.',
     reportPrompt: 'Report to command',
     markClearPrompt: 'Paint area: nobody here',
     utilOrders: 'Orders',
+    utilPhone: 'Phone',
+    utilMore: 'More',
+    viewSide: 'See the handler from the side',
+    viewEyes: 'See through the handler',
+    viewDog: 'See through the dog',
+    radioClose: 'Put the phone away',
+    phoneTabs: { orders: 'Orders', map: 'Map', drone: 'Drone' },
+    phoneReplay: 'Hear the officer in charge again',
+    phoneAsk: 'Ask by radio',
+    phoneDroneText: 'The team pilot flies it and shares the camera with you. Use it to see access and hazards and to build the map. It cannot see under slabs: that is the dog\'s job.',
+    phoneDroneAsk: 'Ask for a flight',
+    phoneBatteries: 'Batteries',
+    sceneSkip: 'Skip',
+    sceneTap: 'Tap to go on',
+    sceneWalk: 'Report to the officer in charge',
+    voiceOn: 'Voice on',
+    voiceOff: 'Voice off',
+    you: 'You',
+    commander: 'Officer in charge',
+    next: {
+      go: 'Go to {c}', send: 'Send the dog to search', search: 'The dog is searching. {p}% covered', scent: 'It has scent. Let it work', dog: 'The dog is barking. Go to it', confirm: 'Sustained bark. Confirm it',
+      mark: 'Paint the result on the panel', report: 'Report {c} to command', panel: 'Area covered. Go to the {c} panel', wait: 'Wait for the extraction team', harness: 'Harness coming off', reward: 'Reward the dog', drink: 'The dog is drinking', back: 'The dog is coming back', all: 'Sector worked. Go back to the officer in charge', brace: 'Aftershock. Dog still, you down', held: 'Hold until it passes',
+    },
+    act: { go: 'Go to {c}', send: 'Send to search', dog: 'Go to the dog', panel: 'Go to the panel', base: 'Back to the command post', brace: 'Stay and get down' },
     utilMap: 'Map',
     utilDrone: 'Drone',
     mapTitle: 'Sector map',

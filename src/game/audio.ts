@@ -2,6 +2,8 @@
  * Procedural Web Audio synthesizer for K9 USAR tactile immersion.
  * Zero external audio files required.
  */
+import { Voice } from './voice';
+
 export class SARAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -71,6 +73,7 @@ export class SARAudioEngine {
   }
 
   public setMuted(muted: boolean): void {
+    this.voice.setMuted(muted);
     this.muted = muted;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.65, this.ctx.currentTime, 0.05);
@@ -256,6 +259,7 @@ export class SARAudioEngine {
     }
   }
 
+  public readonly voice = new Voice();
   private droneTone: { gain: GainNode; stop: () => void; osc: OscillatorNode[] } | null = null;
 
   /** Rotor hum. level 0 turns it off; effort bends the pitch. */

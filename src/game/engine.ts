@@ -207,6 +207,9 @@ export class SARGameEngine {
   private k9AlertYaw = 0;
   private k9AlertPoke = false;
   private k9AlertSpot: NavPoint | null = null;
+  /** Another gap of the same void that the dog checks before it commits. */
+  private k9Compare: NavPoint | null = null;
+  private k9Compared = 0;
   private k9ReactTimer = 0;
   private k9PinpointTimer = 0;
   private k9RewardTimer = 0;
@@ -603,6 +606,10 @@ export class SARGameEngine {
         x: n.spec.position[0], z: n.spec.position[2], strength: n.spec.isLive ? 1 : 0.5, active: true,
       }));
       this.accessPoints = this.world.victimNodes.map((n) => this.findAccess(n.spec.position[0], n.spec.position[2]));
+      // The scent gets out through the gaps and runs along the walls it meets
+      this.scentSources.forEach((s, i) => { s.vents = this.accessPoints[i]?.slice(0, 5); });
+      const world = this.world;
+      this.scentField.wall = (x, z) => { const g = world.groundHeightAt(x, z); return world.solids.solid(x, z, g + 0.35, g + 0.5) && world.solids.solid(x, z, g + 1.15, g + 1.35); };
       const [wx, wz] = this.windVector();
       this.scentField.reset(this.scentSources, wx, wz);
     }
@@ -1497,6 +1504,8 @@ export class SARGameEngine {
       this.k9PinpointTimer = 0;
       this.k9NearD = 9;
       this.k9NearT = 0;
+      this.k9Compare = null;
+      this.k9Compared = 0;
       this.brain.beginTrack();
     };
     const eyeY = this.playerPos.y + (this.crouching ? 1.0 : 1.6);
@@ -1572,10 +1581,10 @@ export class SARGameEngine {
         // Never a statue: shuffles, squares up again, throws a look back at the handler
         this.k9AlertT = 0.7 + Math.random() * 2.2;
         this.k9AlertYaw = (Math.random() - 0.5) * 0.9;
-        this.k9AlertPoke = Math.random() < 0.35;
-        // Often works its way round to another opening of the same void
-        const near = (this.accessPoints[this.world.victimNodes.indexOf(this.k9ActiveVictim)] ?? []).filter((p) => { const d = Math.hypot(p.x - body.x, p.z - body.z); return d > 0.35 && d < 1.5; });
-        this.k9AlertSpot = Math.random() < 0.4 && near.length ? near[Math.floor(Math.random() * near.length)] : null;
+        this.k9AlertPoke = Math.random() < 0.22;
+        // Now and then works its way round to another opening of the same void
+        const near = (this.accessPoints[this.world.victimNodes.indexOf(this.k9ActiveVictim)] ?? []).filter((p) => { const d = Math.hypot(p.x - body.x, p.z - body.z); return d > 0.35 && d < 1.2; });
+        this.k9AlertSpot = Math.random() < 0.18 && near.length ? near[Math.floor(Math.random() * near.length)] : null;
       }
       heading = Math.atan2(vPos[0] - body.x, vPos[2] - body.z) + this.k9AlertYaw;
       turnRate = 2.4;
@@ -1584,19 +1593,19 @@ export class SARGameEngine {
         if (h === null || body.left < 0.2) this.k9AlertSpot = null;
         else { heading = h; speedGoal = 0.85; turnRate = 5; }
       }
-      const resting = this.k9BarkTimer > 0.7 && !this.k9AlertSpot;
+      const resting = this.k9BarkTimer > 0.6 && !this.k9AlertSpot;
       if (resting && this.k9AlertPoke) posture = this.brain.sniffGap(dt, 0.8);
-      posture.glance = resting && !this.k9AlertPoke;
+      posture.glance = resting && !this.k9AlertPoke && this.k9AlertYaw > 0.3;
       posture.tail = 1;
-      look = posture.gesture === 'poke' ? null : resting ? atHandler() : _vecC.set(vPos[0], body.y + 0.25, vPos[2]);
+      look = posture.gesture === 'poke' ? null : posture.glance ? atHandler() : _vecC.set(vPos[0], body.y + 0.25, vPos[2]);
       this.k9BarkTimer -= dt;
       if (this.k9BarkTimer <= 0) {
         const distToPlayer = Math.hypot(body.x - this.playerPos.x, body.z - this.playerPos.z);
         this.audio.playDogBark(distToPlayer, true);
         this.k9.triggerBark();
         this.k9BarksInBout += 1;
-        const boutOver = this.k9BarksInBout >= 3 + Math.floor(Math.random() * 5);
-        this.k9BarkTimer = boutOver ? 1.0 + Math.random() * 1.2 : 0.34 + Math.random() * 0.3;
+        const boutOver = this.k9BarksInBout >= 7 + Math.floor(Math.random() * 9);
+        this.k9BarkTimer = boutOver ? 0.75 + Math.random() * 0.6 : 0.34 + Math.random() * 0.3;
         if (boutOver) this.k9BarksInBout = 0;
       }
     } else if (this.k9State === 'false_interest' && this.k9ActiveVictim) {
@@ -1638,7 +1647,8 @@ export class SARGameEngine {
     } else if (this.k9State === 'scent_tracking' && this.k9ActiveVictim) {
       const v = this.k9ActiveVictim;
       const idx = this.world.victimNodes.indexOf(v);
-      const ap = this.nearestAccess(idx, body.x, body.z);
+      if (this.k9Compare && this.k9NearT > 5) this.k9Compare = null;
+      const ap = this.k9Compare ?? this.nearestAccess(idx, body.x, body.z);
       const dist = Math.hypot(ap.x - body.x, ap.z - body.z);
       if (v.confirmed || v.dismissed) {
         this.k9ActiveVictim = null;
@@ -1653,6 +1663,18 @@ export class SARGameEngine {
         if (this.k9PinpointTimer > this.k9PinpointNeed) {
           this.k9PinpointTimer = 0;
           this.k9PinpointNeed = 0.9 + Math.random() * 1.5;
+          // Compares the scent at the other gaps and settles on the strongest one
+          const alt = this.k9Compared >= 2 || !v.spec.isLive || this.k9NearT > 5 ? [] : this.accessPoints[idx].filter((p) => { const d = Math.hypot(p.x - body.x, p.z - body.z); return d > 0.6 && d < 2.6; });
+          const from = (p: { x: number; z: number }) => Math.hypot(p.x - v.spec.position[0], p.z - v.spec.position[2]);
+          const best = alt.reduce<NavPoint | null>((a, p) => (!a || from(p) < from(a) ? p : a), null);
+          if (alt.length && (this.k9Compared === 0 ? Math.random() < 0.65 : from(best!) < from(body) - 0.15)) {
+            this.k9Compare = this.k9Compared === 0 ? alt[Math.floor(Math.random() * alt.length)] : best;
+            this.k9Compared += 1;
+            this.k9PinpointNeed = 0.5 + Math.random() * 0.8;
+            this.k9NearD = 9;
+            this.k9NearT = 0;
+          } else {
+          this.k9Compare = null;
           this.k9AlertT = 1.5;
           this.k9AlertSpot = null;
           if (v.spec.isLive) {
@@ -1668,6 +1690,7 @@ export class SARGameEngine {
             this.k9State = 'false_interest';
             this.k9BarkTimer = 6;
             this.showRadio(UI_TEXT[this.language].msgDogInterest, 'warning', 4.2);
+          }
           }
         }
       } else {

@@ -29,6 +29,8 @@ export interface K9Posture {
   tail: number; // -1 low and still .. 1 high and fast
   gesture: 'none' | 'paw' | 'shake' | 'poke';
   glance: boolean; // checks where the handler is
+  /** 0 .. 1: muzzle raised above the back, tasting what comes down on the wind. */
+  air?: number;
 }
 
 export interface BrainMove {
@@ -60,7 +62,7 @@ class Drift {
   }
 }
 
-type Mood = 'range' | 'quarter' | 'edges' | 'check' | 'poke' | 'circle' | 'glance' | 'shake' | 'interest' | 'return';
+type Mood = 'vent' | 'range' | 'quarter' | 'edges' | 'check' | 'poke' | 'circle' | 'glance' | 'shake' | 'interest' | 'return';
 
 /**
  * How an air-scent dog works, after the published descriptions:
@@ -106,6 +108,9 @@ export class K9Brain {
   private halt = 0;
   private decide = 0;
   private sure = false;
+  private weave = 0;
+  private weaveTo = 0;
+  private weaveT = 0;
   private peak = 0;
   private peakX = 0;
   private peakZ = 0;
@@ -193,6 +198,7 @@ export class K9Brain {
     P.low = 0.25 + 0.5 * dip;
     P.tail = clamp(keen + 0.25 * dip, 0, 1);
     P.glance = false;
+    P.air = 0;
     return P;
   }
 
@@ -207,13 +213,14 @@ export class K9Brain {
       ['range', (this.mood === 'range' ? 0.35 : 1) * i.vigour * (room > 0.6 ? 1.1 : 0.2)],
       ['quarter', 2],
       ['edges', this.mood === 'edges' ? 0.3 : 1],
-      ['check', 0.62 * stopOk],
+      ['check', 0.4 * stopOk],
+      ['vent', 0.6 * stopOk * (b.y > 0.5 ? 1.8 : 1)],
       ['poke', room < 1.2 && this.mood !== 'poke' ? 0.9 : 0.12],
       ['circle', room > 1.1 && this.mood !== 'circle' ? 0.24 : 0],
       ['glance', 0.24 * stopOk * (dH > 4 ? 1.5 : 0.5)],
       ['shake', this.sinceStop > 12 && room > 0.4 ? 0.09 : 0],
     ]);
-    this.moodT = { range: rnd(1.4, 4.2), quarter: rnd(2.5, 8), edges: rnd(2.2, 6.5), check: rnd(0.5, 1.2) + (Math.random() < 0.25 ? rnd(0.8, 2) : 0), poke: rnd(3, 5), circle: rnd(1.5, 2.6), glance: rnd(0.45, 1.3), shake: 1.05, interest: 2, return: 6 }[this.mood];
+    this.moodT = { range: rnd(1.4, 4.2), quarter: rnd(2.5, 8), edges: rnd(2.2, 6.5), check: rnd(0.5, 1.2) + (Math.random() < 0.25 ? rnd(0.8, 2) : 0), poke: rnd(3, 5), circle: rnd(1.5, 2.6), glance: rnd(0.45, 1.3), shake: 1.05, interest: 2, return: 6, vent: rnd(1.1, 3.4) }[this.mood];
     this.pace = rnd(0.78, 1.18);
     this.circleDir = Math.random() < 0.5 ? -1 : 1;
   }
@@ -277,11 +284,12 @@ export class K9Brain {
     P.gesture = 'none';
     P.glance = false;
     P.low = 0;
+    P.air = 0;
 
     // Something faint in the air: not enough to follow, enough to slow down and lift the head
     this.smooth += (i.scent - this.smooth) * Math.min(1, i.dt * 3);
     const hint = clamp((this.smooth / i.threshold - 0.3) / 0.7, 0, 1);
-    if (hint > 0.35 && this.mood !== 'interest' && this.mood !== 'check' && Math.random() < i.dt * 1.6) { this.mood = 'interest'; this.moodT = rnd(1.2, 3.2); this.hasGoal = false; }
+    if (hint > 0.35 && this.mood !== 'interest' && this.mood !== 'vent' && this.mood !== 'check' && Math.random() < i.dt * 1.6) { this.mood = Math.random() < 0.4 ? 'vent' : 'interest'; this.moodT = rnd(1.2, 3.2); this.hasGoal = false; }
 
     if (this.moodT <= 0 && !b.leap && !b.jumpAhead) this.change(i);
     const still = this.mood === 'check' || this.mood === 'glance' || this.mood === 'shake';
@@ -294,11 +302,22 @@ export class K9Brain {
       P.tail = this.mood === 'check' ? 0.1 : 0.3;
       return { heading: b.yaw, speed: 0, turn: 2, accel: 6 };
     }
+    if (this.mood === 'vent') {
+      // Plants itself, neck up and muzzle to the sky, turning little by little into whatever the wind brings
+      this.sinceStop = 0;
+      P.noseHigh = 1;
+      P.air = clamp(0.85 + nd * 1.4 - 0.5 * this.nod(i.dt, 0.5), 0.2, 1);
+      P.headYaw = this.look(i.dt, 0.7, 0.8);
+      P.tail = clamp(0.62 + hint * 0.3 + veer * 0.6, 0.4, 1);
+      const up = Math.atan2(-i.windX, -i.windZ), e = wrap(up - b.yaw);
+      return { heading: b.yaw + clamp(e, -0.9, 0.9), speed: Math.abs(e) > 1 ? 0.35 : 0, turn: 1.5, accel: 5 };
+    }
     if (this.mood === 'interest') {
       // Tests the air: drifts upwind at a careful walk, head working
       P.noseHigh = clamp(0.9 + nd, 0, 1);
+      P.air = clamp(0.3 + nd * 2 + hint * 0.25, 0, 0.7);
       P.headYaw = this.look(i.dt, 0.8, 1.7);
-      P.tail = 0.5;
+      P.tail = 0.7;
       const h = b.avoid(Math.atan2(-i.windX, -i.windZ) + veer * 2.4, 1.3);
       return { heading: h, speed: i.walk * (0.75 + 0.45 * (1 - hint)) * drift, turn: 3.6, accel: 4 };
     }
@@ -323,7 +342,7 @@ export class K9Brain {
         // Muzzle into the gap, a few seconds of sniffing
         if (this.moodT > 2.6) { this.moodT = rnd(0.7, 2.5); this.faceYaw = this.tightest(); }
         this.sinceStop = 0;
-        this.sniffGap(i.dt, 0.35);
+        this.sniffGap(i.dt, 0.6);
         return { heading: this.faceYaw + veer * 1.5, speed: 0, turn: 2.6, accel: 5 };
       }
       this.goalFor(i);
@@ -340,10 +359,10 @@ export class K9Brain {
     if (h === null) { this.hasGoal = false; h = b.avoid(b.yaw + veer, 1.2); }
     const low = f.headroom(b.x, b.z, b.y) < 0.95, room = f.roomAt(b.x, b.z, b.y);
     let v: number, turn = 4, accel = 5;
-    if (this.mood === 'range') { v = i.gallop * 0.92; accel = 6.5; turn = 4.4; P.noseHigh = clamp(0.62 + nd, 0, 1); P.headYaw = this.look(i.dt, 0.3, 0.6); P.tail = 0.35; }
-    else if (this.mood === 'edges' || this.mood === 'poke') { v = i.walk * 1.05; accel = 3.2; turn = 3.2; P.noseHigh = clamp(0.16 + nd, 0, 0.6); P.headYaw = this.look(i.dt, 0.6, 1.6); P.low = 0.25; P.tail = 0.05; }
+    if (this.mood === 'range') { v = i.gallop * 0.92; accel = 6.5; turn = 4.4; P.noseHigh = clamp(0.62 + nd, 0, 1); P.headYaw = this.look(i.dt, 0.3, 0.6); P.tail = 0.45; }
+    else if (this.mood === 'edges' || this.mood === 'poke') { v = i.walk * 1.05; accel = 3.2; turn = 3.2; P.noseHigh = clamp(0.16 + nd, 0, 0.6); P.headYaw = this.look(i.dt, 0.6, 1.6); P.low = 0.25; P.tail = clamp(0.62 + veer * 0.8, 0.4, 0.85); }
     else if (this.mood === 'return') { v = i.trot * 1.15; P.noseHigh = 0.6; P.headYaw = this.look(i.dt, 0.4, 0.7); P.glance = Math.random() < 0.5 && this.moodT > 5; P.tail = 0.3; }
-    else { v = i.trot; P.noseHigh = clamp(0.6 + nd * 1.6, 0, 1); P.headYaw = this.look(i.dt, 0.62, 1); P.tail = 0.2; }
+    else { v = i.trot; P.noseHigh = clamp(0.6 + nd * 1.6, 0, 1); P.headYaw = this.look(i.dt, 0.62, 1); P.tail = clamp(0.55 + veer * 0.8, 0.35, 0.8); }
     if (this.mood !== 'range') {
       const dip = this.nod(i.dt, room < 1 ? 1.6 : 0.8);
       P.noseHigh *= 1 - 0.9 * dip;
@@ -383,10 +402,12 @@ export class K9Brain {
     P.gesture = 'none';
     P.glance = false;
     P.low = 0;
-    P.tail = clamp(0.55 + here * 0.6, 0, 1);
+    P.tail = clamp(0.72 + here * 0.45, 0, 1);
+    P.air = 0;
     if (this.contact < this.halt) {
       // Head snap: the unmistakable change of behaviour a handler watches for
       P.noseHigh = 1;
+      P.air = 0.45;
       P.headYaw = clamp(wrap(Math.atan2(upX, upZ) - b.yaw), -1.2, 1.2);
       return { heading: b.yaw + clamp(wrap(Math.atan2(upX, upZ) - b.yaw), -0.6, 0.6), speed: 0, turn: 2.2, accel: 9 };
     }
@@ -407,7 +428,13 @@ export class K9Brain {
       if (dSrc < 5.5 && (strong > 0.12 || dSrc < 3)) this.sure = true;
       if (this.sure) h = b.steer(i.dt, goalX, goalZ, goalY);
       const way = h === null ? dSrc : Math.max(dSrc, b.left * 0.85);
-      if (h === null) h = b.avoid(Math.atan2(upX + lx * (l - r) * 7, upZ + lz * (l - r) * 7) + veer * (1.6 - strong), 1.4);
+      if (h === null) {
+        // Weaves up the cone from edge to edge, tighter as it narrows toward the source
+        this.weaveT -= i.dt;
+        if (this.weaveT <= 0 || (here < this.peak * 0.45 && this.weaveT < 0.5)) { this.weaveT = rnd(0.7, 1.7) * (1.25 - 0.6 * strong); this.weaveTo = -Math.sign(this.weaveTo || 1) * rnd(0.35, 0.95) * (1.1 - 0.75 * strong); }
+        this.weave += (this.weaveTo - this.weave) * (1 - Math.exp(-3.2 * i.dt));
+        h = b.avoid(Math.atan2(upX + lx * (l - r) * 7, upZ + lz * (l - r) * 7) + this.weave + veer * (1.2 - strong), 1.4);
+      }
       // Weak and far: keen. Strong and near: slower and slower, down to a creep with the nose on the ground
       const near = 0.24 + 0.42 * Math.pow(Math.max(0, way - 0.7), 0.95);
       let v = Math.min(i.trot * (0.85 + 0.55 * strong) * this.temper, near) * drift;
@@ -429,6 +456,7 @@ export class K9Brain {
     if (this.castPause > 0) {
       this.castPause -= i.dt;
       P.noseHigh = 1;
+      P.air = 0.8;
       P.headYaw = this.look(i.dt, 1.1, 1.6);
       return { heading: b.yaw, speed: 0, turn: 2, accel: 7 };
     }

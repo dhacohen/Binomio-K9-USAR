@@ -415,6 +415,16 @@ export class SolidField {
     return true;
   }
 
+  /** Where people stand: routes go round them if there is room. [x, z, radius] */
+  public people: Array<[number, number, number]> = [];
+
+  private near(i: number): number {
+    if (!this.people.length) return 0;
+    const p = this.point(i);
+    for (const [x, z, r] of this.people) if (Math.hypot(p.x - x, p.z - z) < r + 0.26) return 7;
+    return 0;
+  }
+
   /** Underside of whatever is overhead at this very column. */
   public roof(x: number, z: number, y: number): number {
     const cx = this.c(x), cz = this.c(z);
@@ -541,7 +551,7 @@ export class SolidField {
         const j = this.step(i, k);
         if (j < 0 || !this.room[j]) continue;
         const r = this.room[j], low = this.ceil[j] - this.ny[j];
-        relax(i, j, (k & 1 ? 1.414 : 1) * (1 + (r < 4 ? (4 - r) * 0.4 : 0) + (this.reach[j] < 2 ? 5 : 0) + (low < 0.8 ? 0.8 : 0) + this.bad[j] * 30) + Math.abs(this.ny[j] - this.ny[i]) * 5);
+        relax(i, j, (k & 1 ? 1.414 : 1) * (1 + (r < 4 ? (4 - r) * 0.4 : 0) + (this.reach[j] < 2 ? 5 : 0) + (low < 0.8 ? 0.8 : 0) + this.bad[j] * 30 + this.near(j)) + Math.abs(this.ny[j] - this.ny[i]) * 5);
       }
       const l = this.links.get(i);
       if (l) for (const j of l) relax(i, j, 14);

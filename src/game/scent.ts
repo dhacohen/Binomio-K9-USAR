@@ -10,6 +10,8 @@ export interface ScentSource {
   z: number;
   strength: number; // 1 = live person, lower = clothing / residual scent
   active: boolean;
+  /** Gaps through which the scent gets out; it is rarely right above the person. */
+  vents?: Array<{ x: number; z: number }>;
 }
 
 interface Puff {
@@ -19,6 +21,7 @@ interface Puff {
   age: number;
   jitterX: number;
   jitterZ: number;
+  side: number;
 }
 
 const LIFE = 15;
@@ -28,6 +31,8 @@ export class ScentField {
   private puffs: Puff[] = [];
   private emitT = 0;
   private t = 0;
+  /** True where something stands too tall for the air near the ground to pass over. */
+  public wall: ((x: number, z: number) => boolean) | null = null;
 
   public reset(sources: ScentSource[], windX: number, windZ: number): void {
     this.puffs = [];
@@ -48,8 +53,14 @@ export class ScentField {
     for (const p of this.puffs) {
       p.age += dt;
       if (p.age > LIFE) continue;
-      p.x += (vx + p.jitterX) * dt;
-      p.z += (vz + p.jitterZ) * dt;
+      const mx = (vx + p.jitterX) * dt, mz = (vz + p.jitterZ) * dt;
+      if (this.wall && this.wall(p.x + mx * 3, p.z + mz * 3) && !this.wall(p.x, p.z)) {
+        // Runs along whatever is in the way and comes round its corner; in a pocket it simply collects
+        for (const a of [0.9, 1.5, -0.9, -1.5]) {
+          const c = Math.cos(a * p.side), s = Math.sin(a * p.side), x = mx * c - mz * s, z = mx * s + mz * c;
+          if (!this.wall(p.x + x * 3, p.z + z * 3)) { p.x += x * 0.8; p.z += z * 0.8; if (a < 0) p.side *= -1; break; }
+        }
+      } else { p.x += mx; p.z += mz; }
       this.puffs[n++] = p;
     }
     this.puffs.length = n;
@@ -58,13 +69,15 @@ export class ScentField {
       this.emitT -= EMIT;
       sources.forEach((s, i) => {
         if (!s.active) return;
+        const v = s.vents?.length ? s.vents[Math.floor(Math.random() * s.vents.length)] : s;
         this.puffs.push({
           src: i,
-          x: s.x + (Math.random() - 0.5) * 0.7,
-          z: s.z + (Math.random() - 0.5) * 0.7,
+          x: v.x + (Math.random() - 0.5) * 0.5,
+          z: v.z + (Math.random() - 0.5) * 0.5,
           age: 0,
           jitterX: (Math.random() - 0.5) * 0.3,
           jitterZ: (Math.random() - 0.5) * 0.3,
+          side: Math.random() < 0.5 ? -1 : 1,
         });
       });
     }
@@ -85,7 +98,8 @@ export class ScentField {
     for (let i = 0; i < sources.length; i++) {
       // Scent pools right at the opening whatever the wind does
       if (sources[i].active) {
-        const d = Math.hypot(x - sources[i].x, z - sources[i].z);
+        let d = Math.hypot(x - sources[i].x, z - sources[i].z);
+        for (const v of sources[i].vents ?? []) d = Math.min(d, Math.hypot(x - v.x, z - v.z));
         acc[i] += sources[i].strength * 1.7 * Math.exp(-d * d * 0.085);
       }
       if (acc[i] > value) { value = acc[i]; source = i; }

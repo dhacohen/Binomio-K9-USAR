@@ -613,6 +613,7 @@ export class K9UnitModel {
   private crouch = 0;
   private hF = 0;
   private tuckF = 0;
+  private air = 0;
   /** 1 while something close keeps the head from moving freely. */
   private hemmed = 0;
   private tuckB = 0;
@@ -931,6 +932,7 @@ export class K9UnitModel {
       headP = lerp(0.74, -0.2, Math.min(1, this.noseHigh * 1.08));
       headY = P?.headYaw ?? 0;
     } else if (alert) {
+      this.air = damp(this.air, 0, 6, dt);
       neckE = 0.18 + this.digW * 0.8;
       headP = 0.3 + this.digW * 0.3;
     } else if (state === 'false_interest') {
@@ -939,6 +941,10 @@ export class K9UnitModel {
     else if (sit) { neckE = 0.02; headP = 0.0; headY = Math.sin(seek * 0.37) * 0.35 * (fract(seek * 0.06) > 0.4 ? 1 : 0.1); }
     neckE = lerp(neckE, 1.5 - this.noseHigh * 1.3, this.poke);
     headP = lerp(headP, 0.66 - this.noseHigh * 0.8 + Math.sin(timeSec * 7.3) * 0.05, this.poke);
+    // Air scenting on the spot: neck almost upright, muzzle well above the horizontal
+    this.air = damp(this.air, P?.air ?? 0, 6, dt);
+    neckE = lerp(neckE, -0.42, this.air);
+    headP = lerp(headP, -0.55 + Math.sin(timeSec * 1.7) * 0.07, this.air);
     // Under a roof the head goes no higher than the back
     const squeeze = clamp((1.02 * h - Math.min(this.headroom, 9)) / 0.3, 0, 1);
     neckE = lerp(neckE, Math.max(neckE, 0.86), squeeze);
@@ -1017,7 +1023,7 @@ export class K9UnitModel {
     head.quaternion.copy(nq.invert()).multiply(_q3);
 
     // --- Mouth, tongue, eyes, ears ---
-    const panting = clamp((heatStress - 28) / 45, 0, 1) * (alert || play || drink ? 0 : 1) * (state === 'scent_tracking' ? 0.15 : 1);
+    const panting = clamp((heatStress - 28) / 45, 0, 1) * (alert || play || drink ? 0 : 1) * (state === 'scent_tracking' ? 0.15 : 1) * (1 - this.air * 0.9);
     this.pant += dt * lerp(5, 27, panting);
     const jawT = Math.max(this.barkPose * 0.6, panting * (0.2 + 0.055 * Math.sin(this.pant)), drink ? 0.1 + 0.06 * Math.sin(timeSec * 17) : 0, play ? 0.24 : 0);
     this.jawOpen = damp(this.jawOpen, jawT, 32, dt);
@@ -1057,9 +1063,9 @@ export class K9UnitModel {
     if (this.wSit > 0.5) { tl = -0.7; wagA = 0.12; wagF = 5; }
     if (P && (state === 'scent_tracking' || state === 'searching' || state === 'fan_searching')) {
       // Tail height and rate follow how interested the dog is, moment to moment
-      tl = -0.12 - 1.05 * P.tail - gallopW * 0.12;
-      wagA = moving && P.tail < 0.45 ? 0.1 + P.tail * 0.3 : 0.07 + P.tail * 0.55;
-      wagF = 4 + P.tail * 13;
+      tl = -0.36 - 1.25 * P.tail - gallopW * 0.05;
+      wagA = 0.12 + P.tail * 0.42;
+      wagF = 3.5 + P.tail * P.tail * 14;
     }
     if (lp) { tl = -0.9 + leap! * 0.7; wagA = 0.05; }
     this.wagPh += dt * wagF;

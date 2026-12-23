@@ -54,7 +54,7 @@ export class K9Body {
   public clear(): void { this.path = []; this.at = 0; this.goal = null; }
 
   /** People move: the dog never overlaps them. [x, z, radius] */
-  public setPeople(p: Array<[number, number, number]>): void { this.person = p; }
+  public setPeople(p: Array<[number, number, number]>): void { this.person = p; this.field.people = p; }
 
   /** Metres left on the current route. */
   public get left(): number {
@@ -77,7 +77,7 @@ export class K9Body {
       // Straight there when nothing is in the way
       const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
       const n = this.field.node(tx, tz, ty, 0.6, 0.9);
-      const open = n >= 0 && this.stuck < 0.3 && this.field.free(this.x, this.z, this.y, dx / (d || 1), dz / (d || 1), d) >= d - 0.13;
+      const open = n >= 0 && this.stuck < 0.3 && !this.grazes(dx / (d || 1), dz / (d || 1), d) && this.field.free(this.x, this.z, this.y, dx / (d || 1), dz / (d || 1), d) >= d - 0.13;
       this.path = open ? [{ x: tx, y: this.field.point(n).y, z: tz, leap: false }] : this.field.path(this.x, this.z, this.y, tx, tz, ty) ?? [];
     }
     if (!this.path.length) return null;
@@ -89,7 +89,7 @@ export class K9Body {
       if (p.leap) break;
       const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
       if (d > 2.2 && i > this.at) break;
-      if (d > 0.35 && this.field.free(this.x, this.z, this.y, dx / d, dz / d, d) < d - 0.13) break;
+      if (d > 0.35 && (this.field.free(this.x, this.z, this.y, dx / d, dz / d, d) < d - 0.13 || (i > this.at && this.grazes(dx / d, dz / d, d)))) break;
       aim = i;
     }
     this.at = Math.max(this.at, aim);
@@ -115,6 +115,15 @@ export class K9Body {
     this.at++;
   }
 
+  /** Would walking straight on brush against somebody's legs? */
+  private grazes(dx: number, dz: number, d: number): boolean {
+    for (const [px, pz, r] of this.person) {
+      const ux = px - this.x, uz = pz - this.z, t = clamp(ux * dx + uz * dz, 0, d + 0.4);
+      if (Math.hypot(ux - dx * t, uz - dz * t) < r + 0.2) return true;
+    }
+    return false;
+  }
+
   /** Bends a wished heading around whatever is in the way, keeping to one side until it is past. */
   public avoid(h: number, look: number): number {
     const f = this.field;
@@ -135,7 +144,7 @@ export class K9Body {
     if (!this.field.fits(x, z, this.y, dx, dz, this.len, head)) return false;
     for (const [px, pz, r] of this.person) {
       for (const o of [-0.34, -0.1, 0.16, 0.4, 0.56]) {
-        const d = Math.hypot(x + dx * o * this.len - px, z + dz * o * this.len - pz), need = (r + (o > 0.3 ? 0.09 : 0.16)) * (this.pressed > 2.5 ? 0.55 : 1);
+        const d = Math.hypot(x + dx * o * this.len - px, z + dz * o * this.len - pz), need = (r + (o > 0.3 ? 0.09 : 0.16)) * (this.pressed > 4.5 ? 0.25 : this.pressed > 2.5 ? 0.55 : 1);
         // Already too close (someone walked into the dog): only moves that open the gap are allowed
         if (d < need && d <= Math.hypot(this.x + Math.sin(this.yaw) * o * this.len - px, this.z + Math.cos(this.yaw) * o * this.len - pz) + 1e-4) return false;
       }
@@ -146,7 +155,7 @@ export class K9Body {
   /** Someone is walking into the dog: it steps out of the way. Returns true while still touching. */
   public yieldTo(dt: number): boolean {
     let touching = false;
-    if (this.leap) return false;
+    if (this.leap || this.pressed > 2.5) return false;
     for (const [px, pz, r] of this.person) for (const o of [-0.3, 0, 0.3, 0.5]) {
       const bx = this.x + Math.sin(this.yaw) * o * this.len, bz = this.z + Math.cos(this.yaw) * o * this.len;
       const d = Math.hypot(bx - px, bz - pz);
@@ -163,6 +172,7 @@ export class K9Body {
 
   private out: Array<[number, number, number]> = [];
   private outAt = 0;
+  private outT = 0;
   private markT = 0;
   /** Seconds boxed in against someone's legs; after a while it squeezes past them. */
   private pressed = 0;
@@ -189,7 +199,9 @@ export class K9Body {
     const along = d > 1e-4 ? (dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / d : 0;
     this.speed += (along * (s / dt) - this.speed) * Math.min(1, dt * 9);
     this.y += (this.field.floor(this.x, this.z, this.y) - this.y) * (1 - Math.exp(-13 * dt));
-    if (d < 0.012 && Math.abs(e) < 0.03 && ++this.outAt >= this.out.length) { this.out = []; this.goal = null; }
+    if (d < 0.012 && Math.abs(e) < 0.03) { this.outT = 0; if (++this.outAt >= this.out.length) { this.out = []; this.goal = null; } }
+    // Someone's legs keep pushing it off this step: carries on from the next one, or gives up on the manoeuvre
+    else if ((this.outT += dt) > 1) { this.outT = 0; this.out = this.out.slice(this.outAt + 1); this.outAt = 0; if (d > 0.2 || !this.out.length) { this.out = []; this.goal = null; } }
   }
 
   /** In a corner where it can neither go on nor turn round: finds the sequence of steps and turns that frees it. */
@@ -298,7 +310,7 @@ export class K9Body {
     const got = Math.hypot(this.x - ox, this.z - oz);
     let close = false;
     for (const [px, pz, r] of this.person) if (Math.hypot(this.x - px, this.z - pz) < r + 0.85) close = true;
-    this.pressed = close && Math.abs(want) > 0.25 && got < 0.15 * dt ? Math.min(6, this.pressed + dt) : Math.max(0, this.pressed - dt * 0.7);
+    this.pressed = close && Math.abs(want) > 0.25 && got < 0.15 * dt ? Math.min(6, this.pressed + dt) : Math.max(0, this.pressed - dt * (close ? 0.1 : 0.7));
     const wants = Math.abs(want) > 0.25 || Math.abs(err) > 0.5;
     if (wants && got < 0.12 * dt && Math.abs(wrap(this.yaw - oy)) < 0.25 * dt) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt * 3);
     if (this.stuck > 0.45 && this.stuck < 0.5 && this.backing <= 0) { this.backing = 0.5 + Math.random() * 0.5; this.side *= -1; }

@@ -1,3 +1,6 @@
+import type { BriefView, CommandPanel, ExtractionState, PhoneView } from './ops';
+import type { LevelHud, SearchResult } from './levels';
+
 export type Language = 'es' | 'en';
 
 export type ScenarioId =
@@ -26,7 +29,7 @@ export type GamePhase = 'briefing' | 'playing' | 'paused' | 'debrief';
 
 export type K9Command = 'search' | 'fan_search' | 'direct' | 'recall' | 'stay' | 'bark' | 'confirm' | 'hydrate';
 
-export type CameraViewMode = 'handler' | 'k9_cam';
+export type CameraViewMode = 'handler' | 'side' | 'k9_cam' | 'drone';
 
 export type K9BehaviorState =
   | 'heel'
@@ -38,7 +41,8 @@ export type K9BehaviorState =
   | 'false_interest'
   | 'staying'
   | 'aftershock_down'
-  | 'hydrating';
+  | 'hydrating'
+  | 'rewarded';
 
 export type InsaragPhase = 'ASR-2' | 'ASR-3' | 'ASR-4' | 'COMPLETE';
 
@@ -165,8 +169,10 @@ export interface WeatherSpec {
 export interface ContextualPrompt {
   key: string;
   label: string;
-  action: 'mark' | 'confirm' | 'false_dismiss' | 'none';
+  action: 'mark' | 'confirm' | 'false_dismiss' | 'report' | 'none' | 'send' | 'go' | 'dog' | 'panel' | 'base' | 'brace' | 'wind' | 'recall' | 'deny';
   targetId?: string;
+  /** A second answer, when the call is the handler's to make. */
+  alt?: { label: string; action: 'deny' };
 }
 
 export interface HudSnapshot {
@@ -179,6 +185,20 @@ export interface HudSnapshot {
   weatherId: WeatherId;
   dynamicWeather: boolean;
   insaragPhase: InsaragPhase;
+  /** Orders, reports and replies from incident command; the game waits for the handler while one is up. */
+  panel: CommandPanel | null;
+  area: { code: string; name: string; covered: number; result: 'none' | 'found' | 'clear'; distanceM: number; relBearingDeg: number; inside: boolean } | null;
+  phone: PhoneView | null;
+  level: LevelHud | null;
+  /** One line on what comes next, in the handler's words. */
+  next: string;
+  brief: BriefView | null;
+  voice: { on: boolean; available: boolean };
+  drone: { flying: boolean; returning: boolean; battery: number; packs: number; heightM: number; tiles: number } | null;
+  areasWorked: number;
+  areasTotal: number;
+  reportPending: boolean;
+  extraction: Array<{ code: string; state: ExtractionState }>;
   victimsTotal: number;
   victimsConfirmed: number;
   markingsPainted: number;
@@ -192,7 +212,6 @@ export interface HudSnapshot {
   cameraMode: CameraViewMode;
   k9InVoid: boolean;
   k9Barking: boolean;
-  k9CamSignalPct: number;
   k9CamNightVision: boolean;
   // K9 telemetry
   k9State: K9BehaviorState;
@@ -222,6 +241,7 @@ export interface HudSnapshot {
     k9Cam: boolean;
     barkOrConfirm: boolean;
     markInsarag: boolean;
+    report: boolean;
     hydrate: boolean;
   };
   // Incident Command (ICS/SCI) & USAR Team Support
@@ -242,6 +262,9 @@ export interface MissionDebrief {
   weatherId: WeatherId;
   victimsConfirmed: number;
   victimsTotal: number;
+  areasWorked: number;
+  areasTotal: number;
+  extracted: number;
   markingsPainted: number;
   falseAlerts: number;
   aftershocksSurvivedSafely: number;
@@ -251,4 +274,6 @@ export interface MissionDebrief {
   overallScore: number;     // 0..100
   grade: 'A+' | 'A' | 'B' | 'C';
   completedAt: string;
+  /** Set while a level is being played. */
+  search: SearchResult | null;
 }

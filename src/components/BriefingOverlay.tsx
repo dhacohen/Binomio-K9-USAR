@@ -15,6 +15,7 @@ import {
   WEATHER_ORDER,
   WEATHERS,
 } from '../game/data';
+import type { GraphicsQuality } from '../game/engine';
 import { BreedId, Language, RegionGroup, ScenarioId, UsarTeamLevel, WeatherId } from '../game/types';
 
 type FilterTab = 'all' | RegionGroup;
@@ -37,6 +38,11 @@ interface BriefingOverlayProps {
   onDynamicWeatherChange: (enabled: boolean) => void;
   onToggleMute: () => void;
   onStart: () => void;
+  tab: 'levels' | 'free';
+  onTab: (tab: 'levels' | 'free') => void;
+  levels: React.ReactNode;
+  quality: GraphicsQuality;
+  onQuality: (q: GraphicsQuality) => void;
 }
 
 const FILTER_LABELS: Record<Language, Record<FilterTab, string>> = {
@@ -74,6 +80,11 @@ export const BriefingOverlay: React.FC<BriefingOverlayProps> = ({
   onDynamicWeatherChange,
   onToggleMute,
   onStart,
+  tab,
+  onTab,
+  levels,
+  quality,
+  onQuality,
 }) => {
   const txt = UI_TEXT[language];
   const [regionFilter, setRegionFilter] = useState<FilterTab>('all');
@@ -148,7 +159,23 @@ export const BriefingOverlay: React.FC<BriefingOverlayProps> = ({
         </div>
       </header>
 
+      <div role="tablist" className="pointer-events-auto mt-2 grid w-full shrink-0 grid-cols-2 gap-1 rounded-lg border border-white/12 bg-[#0d1116]/92 p-1 md:max-w-[520px]">
+        {([['levels', txt.lvTab], ['free', txt.lvFree]] as const).map(([id, name]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)} className={`min-h-11 cursor-pointer rounded font-display text-lg font-bold ${tab === id ? 'bg-[#e85d04] text-white' : 'text-stone-200 hover:text-white'}`}>{name}</button>
+        ))}
+      </div>
+      <div role="radiogroup" aria-label={language === 'es' ? 'Calidad gráfica' : 'Graphics quality'} className="pointer-events-auto mt-1.5 flex shrink-0 items-center gap-1 rounded-lg border border-white/12 bg-[#0d1116]/92 p-1 md:max-w-[520px]">
+        <span className="shrink-0 px-2 text-xs text-stone-300">{language === 'es' ? 'Gráficas' : 'Graphics'}</span>
+        {(['baja', 'media', 'alta'] as const).map((q) => (
+          <button key={q} type="button" role="radio" aria-checked={quality === q} onClick={() => q !== quality && onQuality(q)} className={`min-h-9 flex-1 cursor-pointer rounded text-sm font-semibold ${quality === q ? 'bg-white/20 text-white' : 'text-stone-300 hover:text-white'}`}>
+            {language === 'es' ? { baja: 'Fluida', media: 'Media', alta: 'Alta' }[q] : { baja: 'Smooth', media: 'Medium', alta: 'High' }[q]}
+          </button>
+        ))}
+      </div>
+      {tab === 'levels' && <div className="flex min-h-0 flex-1 flex-col py-3">{levels}</div>}
+
       {/* Mobile Panel Switcher (lets phone users access K9 Breed & USAR Team tabs!) */}
+      <div className={tab === 'levels' ? 'hidden' : 'contents'}>
       <div className="pointer-events-auto flex md:hidden items-center gap-1 rounded-lg border border-white/12 bg-[#0d1116]/90 p-1 mt-2 shrink-0">
         <button
           type="button"
@@ -479,6 +506,7 @@ export const BriefingOverlay: React.FC<BriefingOverlayProps> = ({
           {txt.startMission}
         </button>
       </footer>
+      </div>
     </div>
   );
 };

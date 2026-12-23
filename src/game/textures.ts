@@ -588,77 +588,106 @@ export function createSarVestTexture(teamLabel: string, accent: string, anisotro
 /**
  * Draws an authentic INSARAG structural search marking onto a canvas.
  */
-export function drawInsaragMarkingCanvas(
-  canvas: HTMLCanvasElement,
-  teamCode: string,
-  voidLabel: string,
-  state: 'unmarked' | 'confirmed' | 'cleared',
-  isLive: boolean,
-  depthMeters: number
-): void {
+interface SprayKit {
+  line: (x0: number, y0: number, x1: number, y1: number, width: number) => void;
+  drip: (x: number, y: number, len: number) => void;
+  text: (t: string, x: number, y: number, size: number, align?: CanvasTextAlign) => void;
+}
+
+/** Spray paint: soft overspray, a dense core, uneven edges and a few runs. */
+function sprayKit(ctx: CanvasRenderingContext2D, seed: string): SprayKit {
+  const rand = seededRand(seed.charCodeAt(0) * 19 + seed.charCodeAt(seed.length - 1) * 5 + 7);
+  const paint = '255,92,10';
+  return {
+    line: (x0, y0, x1, y1, width) => {
+      const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const x = x0 + (x1 - x0) * t + (rand() - 0.5) * 2, y = y0 + (y1 - y0) * t + (rand() - 0.5) * 2;
+        const r = width * (0.92 + rand() * 0.2);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(${paint},0.62)`);
+        g.addColorStop(0.55, `rgba(${paint},0.4)`);
+        g.addColorStop(1, `rgba(${paint},0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        if (rand() < 0.35) {
+          const a = rand() * Math.PI * 2, d = width * (0.9 + rand() * 0.9);
+          ctx.fillStyle = `rgba(${paint},0.45)`;
+          ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.6, 1.6);
+        }
+      }
+    },
+    drip: (x, y, len) => {
+      ctx.strokeStyle = `rgba(${paint},0.8)`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rand() - 0.5) * 3, y + len);
+      ctx.stroke();
+    },
+    text: (t, x, y, size, align = 'center') => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.03);
+      ctx.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = `rgba(${paint},0.3)`;
+      ctx.lineWidth = size * 0.16;
+      ctx.strokeText(t, 0, 0);
+      ctx.fillStyle = `rgba(${paint},0.95)`;
+      ctx.fillText(t, 0, 0);
+      ctx.restore();
+    },
+  };
+}
+
+/** INSARAG victim marking: large V, live count below, depth and an arrow to the void. Struck out once removed. */
+export function drawVictimMark(canvas: HTMLCanvasElement, code: string, depthMeters: number, extracted: boolean): void {
   const ctx = canvas.getContext('2d')!;
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const k = sprayKit(ctx, code);
+  k.line(150, 60, 256, 300, 17);
+  k.line(362, 60, 256, 300, 17);
+  k.drip(256, 306, 30);
+  k.drip(158, 82, 26);
+  k.text('L-1', 256, 372, 104);
+  k.text(`${depthMeters.toFixed(1)} m`, 214, 456, 54);
+  k.line(318, 456, 402, 456, 8);
+  k.line(402, 456, 378, 436, 7);
+  k.line(402, 456, 378, 476, 7);
+  if (extracted) k.line(158, 392, 356, 350, 11);
+}
 
-  ctx.fillStyle = '#7e7b74';
-  ctx.fillRect(0, 0, w, h);
+export interface WorksiteBox {
+  code: string;
+  team: string;
+  /** Search levels completed, oldest first, as in ASR 2. */
+  levels: string[];
+  date: string;
+  /** One horizontal line through the box: no work left here. */
+  closed: boolean;
+  note?: string;
+}
 
-  const rand = seededRand(voidLabel.charCodeAt(0) * 19 + 7);
-  for (let i = 0; i < 650; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
-    ctx.fillRect(rand() * w, rand() * h, 4 + rand() * 8, 4 + rand() * 8);
-  }
-
-  if (state === 'unmarked') {
-    ctx.strokeStyle = 'rgba(232,93,4,0.48)';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 10]);
-    ctx.strokeRect(18, 18, w - 36, h - 36);
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(245,245,245,0.62)';
-    ctx.font = 'bold 46px "Barlow Condensed", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`SECTOR ${voidLabel}`, w / 2, h / 2 - 14);
-    ctx.font = '600 22px "JetBrains Mono", monospace';
-    ctx.fillText('[M] INSARAG', w / 2, h / 2 + 34);
-    return;
-  }
-
-  const paint = isLive ? '#ff5f00' : '#eab308';
-  ctx.strokeStyle = paint;
-  ctx.fillStyle = paint;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  ctx.lineWidth = 14;
-  ctx.strokeRect(48, 48, w - 96, h - 96);
-
-  if (isLive) {
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(64, h - 64);
-    ctx.lineTo(w - 64, 64);
-    ctx.stroke();
-  } else {
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(64, 64);
-    ctx.lineTo(w - 64, h - 64);
-    ctx.moveTo(w - 64, 64);
-    ctx.lineTo(64, h - 64);
-    ctx.stroke();
-  }
-
-  ctx.font = 'bold 44px "Barlow Condensed", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(isLive ? `L-1 · ${depthMeters.toFixed(1)}m` : 'NIL · X', w / 2, 108);
-  ctx.font = 'bold 34px "JetBrains Mono", monospace';
-  ctx.fillText(teamCode, w / 2, h - 88);
-  ctx.font = 'bold 28px "JetBrains Mono", monospace';
-  ctx.fillText(voidLabel, 118, h / 2 + 10);
-  ctx.fillText('ASR-3', w - 122, h / 2 + 10);
+/** INSARAG worksite box: worksite, team, search level completed and date. */
+export function drawWorksiteBox(canvas: HTMLCanvasElement, b: WorksiteBox): void {
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const k = sprayKit(ctx, b.code);
+  k.line(66, 62, 446, 56, 9);
+  k.line(446, 56, 450, 420, 9);
+  k.line(450, 420, 62, 426, 9);
+  k.line(62, 426, 66, 62, 9);
+  k.text(b.code, 256, 146, 138);
+  k.text(b.team, 256, 250, 54);
+  k.text(`${b.levels.join('  ')}  ${b.date}`, 256, 316, 50);
+  if (b.note) k.text(b.note, 256, 380, 48);
+  if (b.closed) k.line(40, 206, 474, 200, 10);
+  k.drip(96, 430, 26);
 }
 
 /**
@@ -873,3 +902,51 @@ export function createSprayCanTexture(anisotropy: number): THREE.CanvasTexture {
   return configureTexture(canvas, true, anisotropy, 1, 1);
 }
 
+
+/** Yellow and black barrier tape, one repeat every 60 cm. */
+export function createBarrierTapeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e8b90c';
+  g.fillRect(0, 0, 256, 32);
+  g.fillStyle = '#16140f';
+  for (let i = 0; i < 4; i++) {
+    g.beginPath();
+    g.moveTo(i * 64, 32);
+    g.lineTo(i * 64 + 32, 32);
+    g.lineTo(i * 64 + 58, 0);
+    g.lineTo(i * 64 + 26, 0);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Galvanised chain-link mesh, half a metre per repeat. */
+export function createChainLinkTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 256, 256);
+  g.strokeStyle = 'rgba(150,156,160,0.95)';
+  g.lineWidth = 3.4;
+  const n = 6, s = 256 / n;
+  for (let i = -n; i <= n * 2; i++) {
+    g.beginPath();
+    g.moveTo(i * s, 0);
+    g.lineTo(i * s + 256, 256);
+    g.moveTo(i * s, 0);
+    g.lineTo(i * s - 256, 256);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}

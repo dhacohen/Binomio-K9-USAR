@@ -45,7 +45,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'malinois',
     name: { es: 'Pastor Belga Malinois', en: 'Belgian Malinois' },
     origin: { es: 'ASECC / IRO Urban', en: 'ASECC / IRO Urban' },
-    certification: { es: 'IRO RH-T B · Escombros', en: 'IRO RH-T B · Rubble' },
+    certification: { es: 'Escombros', en: 'Rubble' },
     summary: {
       es: 'Alta velocidad, mordida de presa y agilidad sobresaliente en losas de hormigón inclinadas.',
       en: 'High speed, intense prey drive, and exceptional agility over unstable concrete slabs.',
@@ -75,7 +75,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'gsd',
     name: { es: 'Pastor Alemán', en: 'German Shepherd' },
     origin: { es: 'Estándar IRO / USAR', en: 'IRO / USAR Standard' },
-    certification: { es: 'INSARAG K9 Nivel B', en: 'INSARAG K9 Level B' },
+    certification: { es: 'Escombros y área', en: 'Rubble and area' },
     summary: {
       es: 'Equilibrio clásico entre resistencia, temple ante réplicas sísmicas y ladrido constante.',
       en: 'Classic balance of endurance, composure during aftershocks, and sustained bark alert.',
@@ -105,7 +105,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'labrador',
     name: { es: 'Labrador Retriever', en: 'Labrador Retriever' },
     origin: { es: 'ASECC Argentina / FEMA', en: 'ASECC Argentina / FEMA' },
-    certification: { es: 'RH-T / Áreas Colapsadas', en: 'RH-T / Collapsed Zones' },
+    certification: { es: 'Áreas colapsadas', en: 'Collapsed zones' },
     summary: {
       es: 'Olfato extraordinario en polvo fino, excelente tolerancia física y trato calmo con víctimas.',
       en: 'Extraordinary scenting in fine dust, high endurance, and calm presence near survivors.',
@@ -135,7 +135,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'golden',
     name: { es: 'Golden Retriever', en: 'Golden Retriever' },
     origin: { es: 'IRO Alpino / Rescate', en: 'IRO Alpine / Rescue' },
-    certification: { es: 'RH-L / Montaña y Escombro', en: 'RH-L / Mountain & Rubble' },
+    certification: { es: 'Montaña y escombro', en: 'Mountain and rubble' },
     summary: {
       es: 'Manto denso para bajas temperaturas, lectura amplia de conos de olor y alta docilidad.',
       en: 'Dense coat ideal for cold climates, wide scent-cone sweeping, and steady handler bond.',
@@ -165,7 +165,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'border_collie',
     name: { es: 'Border Collie', en: 'Border Collie' },
     origin: { es: 'IRO Alta Montaña', en: 'IRO High Mountain' },
-    certification: { es: 'RH-F / Terreno Quebrado', en: 'RH-F / Steep Terrain' },
+    certification: { es: 'Terreno quebrado', en: 'Steep terrain' },
     summary: {
       es: 'Precisión direccional a distancia y máxima agilidad en laderas rocosas y huecos estrechos.',
       en: 'Laser directional obedience at range and unmatched agility across rocky scree and voids.',
@@ -195,7 +195,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'bloodhound',
     name: { es: 'Bloodhound (Sabueso)', en: 'Bloodhound' },
     origin: { es: 'Mantrailing Especializado', en: 'Specialist Mantrailing' },
-    certification: { es: 'RH-M / Discriminación', en: 'RH-M / Scent Discrimination' },
+    certification: { es: 'Discriminación de olor', en: 'Scent discrimination' },
     summary: {
       es: 'Capacidad olfativa sin rival para diferenciar personas vivas de falsos olores en profundidad.',
       en: 'Unrivaled olfactory depth to separate live human scent from debris distractions.',
@@ -225,7 +225,7 @@ export const BREEDS: Record<BreedId, BreedSpec> = {
     id: 'brittany',
     name: { es: 'Bretón Español', en: 'Brittany Spaniel' },
     origin: { es: 'ASECC / IRO Escombros', en: 'ASECC / IRO Rubble' },
-    certification: { es: 'RH-T / Ágil en Huecos', en: 'RH-T / Void Specialist' },
+    certification: { es: 'Ágil en huecos', en: 'Agile in voids' },
     summary: {
       es: 'Spaniel compacto y sumamente incansable. Excelente olfato en aire libre, velocidad entre vigas y acceso ágil a espacios colapsados estrechos.',
       en: 'Compact, relentless spaniel. Outstanding air-scenting, nimble scrambling across beams, and effortless access into narrow collapsed voids.',
@@ -433,16 +433,16 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   clear_dust: {
     id: 'clear_dust',
     label: { es: 'Bruma y Polvo', en: 'Dust Haze' },
-    skyTop: 0x5c6f82,
-    skyHorizon: 0xc2b097,
-    fogColor: 0xb7a790,
-    fogDensity: 0.0155,
-    sunColor: 0xffdfba,
+    skyTop: 0x5a7694,
+    skyHorizon: 0xcfc8bd,
+    fogColor: 0xc2bcb1,
+    fogDensity: 0.0082,
+    sunColor: 0xfff2e2,
     sunIntensity: 2.3,
-    hemiSky: 0xd9cdb8,
-    hemiGround: 0x4b4238,
+    hemiSky: 0xc4d0dc,
+    hemiGround: 0x6a6258,
     hemiIntensity: 0.95,
-    exposure: 1.05,
+    exposure: 1.12,
     tempDeltaC: 6,
     scentRangeFactor: 0.95,
     windSpeedFactor: 1.0,
@@ -452,16 +452,16 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   heavy_rain: {
     id: 'heavy_rain',
     label: { es: 'Lluvia Torrencial', en: 'Heavy Rain' },
-    skyTop: 0x26313d,
-    skyHorizon: 0x55626f,
-    fogColor: 0x4f5c68,
-    fogDensity: 0.022,
+    skyTop: 0x4a5663,
+    skyHorizon: 0x7f8a94,
+    fogColor: 0x78838d,
+    fogDensity: 0.0145,
     sunColor: 0xb8cadc,
     sunIntensity: 1.15,
     hemiSky: 0x76899d,
     hemiGround: 0x2c3033,
     hemiIntensity: 0.85,
-    exposure: 0.98,
+    exposure: 1.6,
     tempDeltaC: -7,
     scentRangeFactor: 0.82,
     windSpeedFactor: 1.45,
@@ -474,13 +474,13 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
     skyTop: 0x6b7780,
     skyHorizon: 0x9fa8ad,
     fogColor: 0x98a2a8,
-    fogDensity: 0.036,
+    fogDensity: 0.032,
     sunColor: 0xe3e7ea,
     sunIntensity: 1.0,
     hemiSky: 0xb7c0c5,
     hemiGround: 0x4c5154,
     hemiIntensity: 1.05,
-    exposure: 1.02,
+    exposure: 1.2,
     tempDeltaC: -3,
     scentRangeFactor: 1.12,
     windSpeedFactor: 0.65,
@@ -493,13 +493,13 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
     skyTop: 0x5a6b7c,
     skyHorizon: 0xbecad4,
     fogColor: 0xb3c0cb,
-    fogDensity: 0.024,
+    fogDensity: 0.0145,
     sunColor: 0xeaf2fa,
     sunIntensity: 1.75,
     hemiSky: 0xd1dce6,
     hemiGround: 0x5a626b,
     hemiIntensity: 1.05,
-    exposure: 1.08,
+    exposure: 1.1,
     tempDeltaC: -14,
     scentRangeFactor: 0.88,
     windSpeedFactor: 1.5,
@@ -512,13 +512,13 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
     skyTop: 0x070a10,
     skyHorizon: 0x161f2b,
     fogColor: 0x121922,
-    fogDensity: 0.028,
+    fogDensity: 0.017,
     sunColor: 0x6a89b8,
     sunIntensity: 0.55,
     hemiSky: 0x24344d,
     hemiGround: 0x121417,
     hemiIntensity: 0.45,
-    exposure: 0.95,
+    exposure: 1.25,
     tempDeltaC: -9,
     scentRangeFactor: 1.18,
     windSpeedFactor: 0.8,
@@ -547,8 +547,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioSpec> = {
     referenceEvent: { es: 'Práctica guiada sin réplicas', en: 'Guided practice · No quakes' },
     terrainType: { es: 'Pista de escombros, tubos y agilidad', en: 'Practice rubble, culverts & agility' },
     briefing: {
-      es: 'Pista oficial inspirada en ACECC Argentina / IRO para practicar lectura de viento, búsqueda en abanico, avance dirigido, cámara de arnés en caños de hormigón, ladrido de alerta y marcaje INSARAG sin riesgo de réplicas.',
-      en: 'Official-style ACECC Argentina / IRO practice compound to master wind reading, fan sweeps, directed casts, harness camera inside concrete culverts, bark alerts, and INSARAG markings without aftershock pressure.',
+      es: 'Pista de práctica inspirada en ACECC Argentina / IRO para practicar lectura de viento, búsqueda en abanico, avance dirigido, vista del perro en caños de hormigón, ladrido de alerta y marcaje INSARAG sin riesgo de réplicas.',
+      en: 'ACECC-style Argentina / IRO practice compound to master wind reading, fan sweeps, directed casts, the dog\'s view inside concrete culverts, bark alerts, and INSARAG markings without aftershock pressure.',
     },
     imagePath: SCENARIO_IMAGES.training,
     defaultWeather: 'clear_dust',
@@ -677,8 +677,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioSpec> = {
     referenceEvent: { es: 'Terremoto 1976 · Adobe y teja', en: '1976 Quake · Adobe & tile' },
     terrainType: { es: 'Muros de adobe, vigas y tejas', en: 'Earthen adobe walls & roof beams' },
     briefing: {
-      es: 'Escenario basado en el devastador terremoto de Guatemala de 1976. Viviendas rurales de adobe y madera derrumbadas en terreno ondulado. Las vigas generan huecos bajos ideales para inspección con cámara de arnés.',
-      en: 'Based on the devastating 1976 Guatemala earthquake. Collapsed rural adobe and timber homes along rolling terrain. Fallen beams create tight low voids suited for K9 harness camera inspection.',
+      es: 'Escenario basado en el devastador terremoto de Guatemala de 1976. Viviendas rurales de adobe y madera derrumbadas en terreno ondulado. Las vigas generan huecos bajos donde solo cabe el perro.',
+      en: 'Based on the devastating 1976 Guatemala earthquake. Collapsed rural adobe and timber homes along rolling terrain. Fallen beams create tight low voids that only the dog can enter.',
     },
     defaultWeather: 'dense_fog',
     teamCode: 'GT-SAR 76',
@@ -983,7 +983,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioSpec> = {
         voidLabel: 'H-2',
         isLive: true,
         depthMeters: 3.0,
-        statusNote: { es: 'Hueco estrecho · Requiere K9-CAM', en: 'Tight void · Use K9-CAM' },
+        statusNote: { es: 'Hueco estrecho · Solo cabe el perro', en: 'Tight void · Only the dog fits' },
         markingOffset: [9.8, 1.75, -3.2],
         markingRotationY: -0.58,
       },
@@ -1022,8 +1022,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioSpec> = {
     referenceEvent: { es: 'Terremoto 2016 · Operación USAR', en: '2016 Quake · USAR Deployment' },
     terrainType: { es: 'Pórticos de hormigón colapsados', en: 'Collapsed concrete frame structures' },
     briefing: {
-      es: 'Referencia al sismo de Pedernales 2016, donde equipos K9 de Argentina (ASECC) y la región trabajaron en turnos nocturnos. Excelente escenario para probar el modo nocturno y cámara IR.',
-      en: 'Inspired by the 2016 Pedernales earthquake where regional USAR K9 teams operated through blackout nights. Ideal for practicing headlamp navigation and K9 IR inspection.',
+      es: 'Referencia al sismo de Pedernales 2016, donde equipos K9 de Argentina (ASECC) y la región trabajaron en turnos nocturnos. Excelente escenario para probar el modo nocturno y la vista del perro en la oscuridad.',
+      en: 'Inspired by the 2016 Pedernales earthquake where regional USAR K9 teams operated through blackout nights. Ideal for practicing headlamp navigation and working a dog in the dark.',
     },
     defaultWeather: 'night_blackout',
     teamCode: 'EC-ASECC',
@@ -1447,6 +1447,8 @@ export const UI_TEXT: Record<
     msgHydrate: string;
     msgMarked: string;
     msgConfirmed: string;
+    msgHush: string;
+    msgHushHeard: string;
     msgFalseAlert: string;
     msgDismissed: string;
     msgWindCheck: string;
@@ -1459,6 +1461,63 @@ export const UI_TEXT: Record<
     msgK9CamOn: string;
     msgK9CamOff: string;
     msgK9InVoid: string;
+    msgLetHimWork: string;
+    msgHarnessOff: string;
+    msgMarkedClear: string;
+    msgCoverMore: string;
+    msgExtracted: string;
+    reportPrompt: string;
+    markClearPrompt: string;
+    utilOrders: string;
+    utilPhone: string;
+    utilMore: string;
+    viewSide: string;
+    viewEyes: string;
+    viewDog: string;
+    radioClose: string;
+    phoneTabs: Record<'orders' | 'map' | 'drone', string>;
+    phoneReplay: string;
+    phoneAsk: string;
+    phoneDroneText: string;
+    phoneDroneAsk: string;
+    phoneBatteries: string;
+    sceneSkip: string;
+    sceneTap: string;
+    sceneWalk: string;
+    voiceOn: string;
+    voiceOff: string;
+    you: string;
+    commander: string;
+    next: Record<'go' | 'send' | 'search' | 'scent' | 'dog' | 'confirm' | 'mark' | 'report' | 'panel' | 'wait' | 'harness' | 'reward' | 'drink' | 'back' | 'all' | 'brace' | 'held', string>;
+    act: Record<'go' | 'send' | 'dog' | 'panel' | 'base' | 'brace' | 'wind' | 'recall', string>;
+    lvYes: string; lvNo: string; lvHold: string; lvHoldOn: string; lvSee: string; lvDecide: string; lvDogMarks: string; lvDenied: string; lvTwice: string; lvRecallOk: string;
+    lvDrill: Record<'wind' | 'send' | 'out' | 'recall' | 'back' | 'done', string>;
+    lvTab: string; lvFree: string; lvStart: string; lvResume: string; lvAgain: string; lvNext: string; lvNextSearch: string; lvPassed: string; lvFailed: string; lvDone: string; lvLearn: string; lvPass: string; lvSources: string; lvOurs: string; lvSource: string; lvBack: string; lvSearchOf: string; lvSoFar: string; lvSoFarBody: string; lvRules: string; lvIntro: string;
+    utilMap: string;
+    utilDrone: string;
+    mapTitle: string;
+    mapClose: string;
+    mapLegend: Record<string, string>;
+    droneTitle: string;
+    droneReturn: string;
+    droneLimit: string;
+    msgDroneUp: string;
+    msgDroneRain: string;
+    msgDroneEmpty: string;
+    msgDroneBusy: string;
+    msgDroneHome: string;
+    msgDroneArea: string;
+    utilReport: string;
+    areaLabel: string;
+    areasLabel: string;
+    coveredLabel: string;
+    locatedLabel: string;
+    extractedLabel: string;
+    trainStepReport: string;
+    extraction: Record<string, string>;
+    msgHarnessFar: string;
+    msgGoToDog: string;
+    msgNothingToMark: string;
     // Debrief
     debriefTitle: string;
     debriefSubtitle: string;
@@ -1505,14 +1564,14 @@ export const UI_TEXT: Record<
     changeSetup: 'Cambiar configuración',
     pausedTitle: 'Misión en pausa',
     clickToLook: 'Clic para capturar vista · o arrastra para girar',
-    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · T Cam arnés · M Marcar · H Ocultar',
+    controlsSummary: 'WASD mover · Shift trotar · C agachar · 1 Avanzar · 2 Dirigir · Q Abanico · B Ladrar · E Siguiente paso · T Cambiar vista · Tab Celular · O Radio · J Dron · H Ocultar',
     statScent: 'Olfato',
     statSpeed: 'Velocidad',
     statStamina: 'Resistencia',
     statAgility: 'Agilidad',
     statHeat: 'Clima',
     statObedience: 'Obediencia',
-    cmdSearch: 'Avanzar',
+    cmdSearch: 'Buscar',
     cmdFanSearch: 'Abanico',
     cmdDirect: 'Dirigir',
     cmdRecall: 'Ven',
@@ -1524,13 +1583,13 @@ export const UI_TEXT: Record<
     utilLamp: 'Linterna',
     utilMark: 'Marcar',
     utilWeather: 'Clima',
-    utilK9Cam: 'Cam arnés',
+    utilK9Cam: 'Vista perro',
     utilHandlerCam: 'Vista guía',
-    utilIr: 'IR',
+    utilIr: 'Noche',
     hideDock: 'Ocultar panel',
     showDock: 'Mostrar panel',
-    camTitle: 'Cámara arnés K9',
-    camSignal: 'Señal RF',
+    camTitle: 'Lo que ve el perro',
+    camSignal: 'Guía a',
     camVoidWarning: 'Espacio colapsado inaccesible para el guía',
     camExitHint: '[T] Volver a vista del guía · [Q] Abanico · [B] Ladrar · [X] Confirmar',
     victims: 'Víctimas',
@@ -1546,7 +1605,7 @@ export const UI_TEXT: Record<
     aftershockWarn: 'Réplica sísmica activa',
     aftershockSafeHint: 'Ordene [4] Quieto y agáchese [C]',
     markPrompt: 'Pintar marcaje INSARAG',
-    confirmPrompt: 'Confirmar sobreviviente',
+    confirmPrompt: 'Confirmar persona viva',
     dismissPrompt: 'Registrar foco falso',
     states: {
       heel: 'Junto al guía',
@@ -1559,6 +1618,7 @@ export const UI_TEXT: Record<
       staying: 'En espera',
       aftershock_down: 'Resguardado (sismo)',
       hydrating: 'Hidratando y descansando',
+      rewarded: 'Recibe su premio',
     },
     msgSearch: 'Orden de avance enviada. K9 rastreando viento en contra.',
     msgFanSearch: 'Búsqueda en abanico iniciada. Barrido lateral de escombros.',
@@ -1567,8 +1627,10 @@ export const UI_TEXT: Record<
     msgStay: 'Posición mantenida. El perro espera orden.',
     msgBark: 'Orden de ladrido enviada. Escuche el eco dentro del hueco.',
     msgHydrate: 'Hidratación administrada. Baja el estrés térmico.',
-    msgMarked: 'Marcaje estructural INSARAG pintado en el acceso.',
-    msgConfirmed: 'Sobreviviente confirmado. Equipo de extracción en camino.',
+    msgMarked: 'V de víctima pintada en el acceso. Reporte a comando.',
+    msgHush: 'Comando pide silencio. Todos se detienen a escuchar.',
+    msgHushHeard: 'Se oyen golpes bajo las losas. Hay respuesta.',
+    msgConfirmed: 'Sobreviviente confirmado y perro premiado. Pinte la V de víctima.',
     msgFalseAlert: 'Falsa alarma registrada. Verifique persistencia del ladrido.',
     msgDismissed: 'Foco de olor residual descartado correctamente.',
     msgWindCheck: 'Polvo trazador liberado para leer deriva del viento.',
@@ -1576,11 +1638,72 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Réplica finalizada. Binomio asegurado sin incidentes.',
     msgAftershockRisk: 'Réplica finalizada. Mantener al perro en espera evita lesiones.',
     msgMissionComplete: 'Sector despejado y marcado bajo metodología INSARAG.',
-    msgDogAlert: 'Ladrido continuo sostenido. Use [T] Cam arnés para inspeccionar y [X] confirmar.',
+    msgDogAlert: 'Ladrido sostenido en la fuente. Llegue hasta el perro y confirme. No hace falta ver a la persona.',
     msgDogInterest: 'Olfateo breve e inestable. Posible distracción: evalúe antes de marcar.',
-    msgK9CamOn: 'Enlace activo con cámara del arnés K9. Inspeccione el hueco.',
+    msgK9CamOn: 'Vista a la altura de los ojos del perro.',
     msgK9CamOff: 'Retorno a perspectiva del guía.',
-    msgK9InVoid: 'El K9 ingresó en un espacio colapsado inaccesible. Pulse [T] para ver cámara.',
+    msgMarkedClear: 'Resultado pintado: sin personas. Repórtelo a comando.',
+    msgCoverMore: '{c} cubierta al {p}%. Siga hasta que el perro la recorra casi toda.',
+    msgExtracted: '{c}: persona entregada al puesto médico.',
+    reportPrompt: 'Reportar a comando',
+    markClearPrompt: 'Pintar área sin personas',
+    utilOrders: 'Órdenes',
+    utilPhone: 'Celular',
+    utilMore: 'Más',
+    viewSide: 'Ver al guía de lado',
+    viewEyes: 'Ver por los ojos del guía',
+    viewDog: 'Ver por los ojos del perro',
+    radioClose: 'Guardar el celular',
+    phoneTabs: { orders: 'Indicaciones', map: 'Mapa', drone: 'Dron' },
+    phoneReplay: 'Volver a escuchar al jefe de comando',
+    phoneAsk: 'Preguntar por radio',
+    phoneDroneText: 'El piloto del equipo lo vuela y le comparte la cámara. Sirve para ver accesos, riesgos y armar el mapa. No ve bajo las losas: eso lo hace el perro.',
+    phoneDroneAsk: 'Pedir un vuelo',
+    phoneBatteries: 'Baterías',
+    sceneSkip: 'Saltar',
+    sceneTap: 'Toque para seguir',
+    sceneWalk: 'Preséntese con el jefe de comando',
+    voiceOn: 'Voz activada',
+    voiceOff: 'Voz apagada',
+    you: 'Usted',
+    commander: 'Jefe de comando',
+    next: {
+      go: 'Vaya a {c}', send: 'Mande al perro a buscar', search: 'El perro busca. Cubierto {p}%', scent: 'Captó olor. Déjelo trabajar', dog: 'El perro ladra. Acérquese a él', confirm: 'Ladrido sostenido. Confírmelo',
+      mark: 'Pinte el resultado en el panel', report: 'Reporte {c} a comando', panel: 'Área cubierta. Vaya al panel de {c}', wait: 'Espere al equipo de extracción', harness: 'Le quita el arnés', reward: 'Premie al perro', drink: 'El perro toma agua', back: 'El perro regresa', all: 'Sector trabajado. Vuelva con el jefe de comando', brace: 'Réplica. Perro quieto y usted agachado', held: 'Quédese así hasta que pase',
+    },
+    act: { go: 'Ir a {c}', send: 'Mandar a buscar', dog: 'Ir con el perro', panel: 'Ir al panel', base: 'Volver al puesto de comando', brace: 'Quieto y agacharse', wind: 'Comprobar el viento', recall: 'Llamar al perro' },
+    lvYes: 'Hay una persona', lvNo: 'No hay nadie', lvHold: 'Ladra solo: {s} de {n} s. Guarde silencio', lvHoldOn: 'Todavía no. Deje que ladre 30 segundos sin ayuda.', lvSee: 'El perro marca algo. Acérquese y véalo', lvDecide: '¿Ladra sin parar o solo olfatea? Decida',
+    lvTab: 'Formación', lvFree: 'Misión libre', lvStart: 'Empezar nivel {n}', lvResume: 'Seguir en la búsqueda {s} de {t}', lvAgain: 'Repetir el nivel', lvNext: 'Ir al nivel {n}', lvNextSearch: 'Siguiente búsqueda', lvPassed: 'Nivel {n} superado', lvFailed: 'Todavía no. Vuelva a intentarlo', lvDone: 'Superado', lvLearn: 'Qué se practica', lvPass: 'Para pasar', lvSources: 'De dónde sale', lvOurs: 'Qué cambió el juego', lvSource: 'Fuente', lvBack: 'Volver a los niveles', lvSearchOf: 'Búsqueda {s} de {t}', lvSoFar: 'Búsqueda {s} de {t} terminada', lvSoFarBody: 'Llevan {f} personas localizadas. El resultado completo sale al final.', lvRules: 'Lo que ha practicado', lvIntro: 'Cinco niveles para practicar el método de búsqueda. Puede empezar por cualquiera.',
+    lvDogMarks: 'El perro se detuvo en un punto. Obsérvelo.', lvDenied: 'Punto descartado. El perro sigue buscando.', lvTwice: 'Lo llamó dos veces. Mándelo otra vez y llámelo solo una.', lvRecallOk: 'Volvió al primer llamado. Prémielo con calma y siga.',
+    lvDrill: { wind: 'Compruebe hacia dónde va el viento', send: 'Mande al perro. Lo va a llamar enseguida', out: 'Déjelo alejarse', recall: 'Llámelo ahora, una sola vez', back: 'Espere en silencio. No repita el llamado', done: '' },
+    utilMap: 'Mapa',
+    utilDrone: 'Dron',
+    mapTitle: 'Mapa del sector',
+    mapClose: 'Volver a la búsqueda',
+    mapLegend: { handler: 'Usted', dog: 'Perro', trail: 'Recorrido', cells: 'Revisado por el perro', found: 'Persona localizada', clear: 'Sin personas', pending: 'Por buscar', unreported: 'Falta reportar', way: 'Acceso visto por el dron' },
+    droneTitle: 'Dron del equipo',
+    droneReturn: 'Regresar',
+    droneLimit: 'Ve desde arriba. No ve bajo las losas: eso lo hace el perro.',
+    msgDroneUp: 'Comando autoriza el vuelo. El piloto le muestra la cámara.',
+    msgDroneRain: 'Con esta lluvia o nieve el dron no despega.',
+    msgDroneEmpty: 'No quedan baterías para el dron.',
+    msgDroneBusy: 'El dron ya viene de regreso.',
+    msgDroneHome: 'Dron en tierra. Las fotos ya están en el mapa.',
+    msgDroneArea: '{c} vista desde el aire. Riesgo: {h}',
+    utilReport: 'Reportar',
+    areaLabel: 'Área',
+    areasLabel: 'Áreas',
+    coveredLabel: 'cubierto',
+    locatedLabel: 'Localizadas',
+    extractedLabel: 'Extraídas',
+    trainStepReport: 'Reportar el área a comando [O]',
+    extraction: { queued: 'extracción avisada', moving: 'extracción en camino', working: 'liberando a la persona', carrying: 'camilla en camino', done: 'persona entregada' },
+    msgHarnessOff: 'Le quita el arnés: el perro busca libre, sin nada que se enganche.',
+    msgHarnessFar: 'El perro no llega hasta usted. Acérquese para quitarle el arnés.',
+    msgLetHimWork: 'El perro ya está en el olor. No le hable: déjelo trabajar y lea su conducta.',
+    msgGoToDog: 'Acérquese al perro para verificar la marcación.',
+    msgNothingToMark: 'Nada que marcar aún: espere la marcación del perro.',
+    msgK9InVoid: 'El K9 ingresó en un espacio colapsado inaccesible. Pulse [T] para ver lo que ve el perro.',
     debriefTitle: 'Informe final INSARAG',
     debriefSubtitle: 'Evaluación operativa del binomio guía-perro',
     debriefTime: 'Tiempo total',
@@ -1597,7 +1720,7 @@ export const UI_TEXT: Record<
     trainStepWind: 'Leer deriva del viento [G]',
     trainStepFan: 'Ordenar búsqueda en abanico [Q]',
     trainStepDirect: 'Dirigir al punto con retícula [2]',
-    trainStepCam: 'Abrir cámara del arnés K9 [T]',
+    trainStepCam: 'Ver lo que ve el perro [T]',
     trainStepBark: 'Ordenar ladrido / confirmar [B/X]',
     trainStepMark: 'Pintar marcaje INSARAG [M]',
     trainStepHydrate: 'Hidratar al perro [6]',
@@ -1623,14 +1746,14 @@ export const UI_TEXT: Record<
     changeSetup: 'Change loadout',
     pausedTitle: 'Mission paused',
     clickToLook: 'Click to lock view · or drag mouse to look',
-    controlsSummary: 'WASD move · Shift jog · C crouch · 1 Advance · 2 Direct · Q Fan · B Bark · T K9 Cam · M Mark · H Hide',
+    controlsSummary: 'WASD move · Shift jog · C crouch · 1 Advance · 2 Direct · Q Fan · B Bark · T Dog view · M Mark · O Command · Tab Map · J Drone · H Hide',
     statScent: 'Scent',
     statSpeed: 'Speed',
     statStamina: 'Stamina',
     statAgility: 'Agility',
     statHeat: 'Climate',
     statObedience: 'Obedience',
-    cmdSearch: 'Advance',
+    cmdSearch: 'Search',
     cmdFanSearch: 'Fan',
     cmdDirect: 'Direct',
     cmdRecall: 'Recall',
@@ -1642,13 +1765,13 @@ export const UI_TEXT: Record<
     utilLamp: 'Headlamp',
     utilMark: 'Mark',
     utilWeather: 'Weather',
-    utilK9Cam: 'K9 Cam',
+    utilK9Cam: 'Dog view',
     utilHandlerCam: 'Handler',
-    utilIr: 'IR',
+    utilIr: 'Night',
     hideDock: 'Hide dock',
     showDock: 'Show dock',
-    camTitle: 'K9 Harness Camera',
-    camSignal: 'RF Link',
+    camTitle: 'What the dog sees',
+    camSignal: 'Handler at',
     camVoidWarning: 'Collapsed void inaccessible to handler',
     camExitHint: '[T] Handler view · [Q] Fan search · [B] Bark · [X] Confirm',
     victims: 'Survivors',
@@ -1664,7 +1787,7 @@ export const UI_TEXT: Record<
     aftershockWarn: 'Active aftershock',
     aftershockSafeHint: 'Command [4] Stay and crouch [C]',
     markPrompt: 'Paint INSARAG marking',
-    confirmPrompt: 'Confirm live survivor',
+    confirmPrompt: 'Confirm live person',
     dismissPrompt: 'Log false scent pocket',
     states: {
       heel: 'At heel',
@@ -1677,6 +1800,7 @@ export const UI_TEXT: Record<
       staying: 'Holding stay',
       aftershock_down: 'Protected (quake)',
       hydrating: 'Hydrating & resting',
+      rewarded: 'Getting the reward',
     },
     msgSearch: 'Forward command sent. K9 advancing upwind.',
     msgFanSearch: 'Fan search active. Sweeping lateral debris arcs.',
@@ -1685,8 +1809,10 @@ export const UI_TEXT: Record<
     msgStay: 'Position held. Dog awaiting command.',
     msgBark: 'Bark command sent. Listen for echo inside the void.',
     msgHydrate: 'Water administered. Thermal stress decreasing.',
-    msgMarked: 'INSARAG structural marking painted on void access.',
-    msgConfirmed: 'Live survivor confirmed. Extraction team dispatched.',
+    msgMarked: 'Victim V painted at the access. Report to command.',
+    msgHush: 'Command calls for silence. Everyone stops to listen.',
+    msgHushHeard: 'Tapping under the slabs. Someone is answering.',
+    msgConfirmed: 'Live survivor confirmed and dog rewarded. Paint the victim V.',
     msgFalseAlert: 'False alert logged. Verify sustained bark before calling.',
     msgDismissed: 'Residual false scent pocket properly cleared.',
     msgWindCheck: 'Tracer chalk puff released to read wind drift.',
@@ -1694,11 +1820,72 @@ export const UI_TEXT: Record<
     msgAftershockGood: 'Aftershock ended. Team secured without incident.',
     msgAftershockRisk: 'Aftershock ended. Holding Stay protects the dog from debris.',
     msgMissionComplete: 'Sector cleared and marked under INSARAG protocol.',
-    msgDogAlert: 'Sustained bark alert. Press [T] K9 Cam to inspect void, then [X] confirm.',
+    msgDogAlert: 'Sustained bark at the source. Reach the dog and confirm. You do not need to see the person.',
     msgDogInterest: 'Brief, unstable sniffing. Likely distraction—verify before calling.',
-    msgK9CamOn: 'K9 harness camera feed live. Inspect collapsed space.',
+    msgK9CamOn: "View from the dog's eye level.",
     msgK9CamOff: 'Returned to handler perspective.',
-    msgK9InVoid: 'K9 entered inaccessible collapsed void. Press [T] for harness cam.',
+    msgMarkedClear: 'Result painted: nobody here. Report it to command.',
+    msgCoverMore: '{c} is {p}% covered. Keep going until the dog has worked nearly all of it.',
+    msgExtracted: '{c}: person handed over to the medical post.',
+    reportPrompt: 'Report to command',
+    markClearPrompt: 'Paint area: nobody here',
+    utilOrders: 'Orders',
+    utilPhone: 'Phone',
+    utilMore: 'More',
+    viewSide: 'See the handler from the side',
+    viewEyes: 'See through the handler',
+    viewDog: 'See through the dog',
+    radioClose: 'Put the phone away',
+    phoneTabs: { orders: 'Orders', map: 'Map', drone: 'Drone' },
+    phoneReplay: 'Hear the officer in charge again',
+    phoneAsk: 'Ask by radio',
+    phoneDroneText: 'The team pilot flies it and shares the camera with you. Use it to see access and hazards and to build the map. It cannot see under slabs: that is the dog\'s job.',
+    phoneDroneAsk: 'Ask for a flight',
+    phoneBatteries: 'Batteries',
+    sceneSkip: 'Skip',
+    sceneTap: 'Tap to go on',
+    sceneWalk: 'Report to the officer in charge',
+    voiceOn: 'Voice on',
+    voiceOff: 'Voice off',
+    you: 'You',
+    commander: 'Officer in charge',
+    next: {
+      go: 'Go to {c}', send: 'Send the dog to search', search: 'The dog is searching. {p}% covered', scent: 'It has scent. Let it work', dog: 'The dog is barking. Go to it', confirm: 'Sustained bark. Confirm it',
+      mark: 'Paint the result on the panel', report: 'Report {c} to command', panel: 'Area covered. Go to the {c} panel', wait: 'Wait for the extraction team', harness: 'Harness coming off', reward: 'Reward the dog', drink: 'The dog is drinking', back: 'The dog is coming back', all: 'Sector worked. Go back to the officer in charge', brace: 'Aftershock. Dog still, you down', held: 'Hold until it passes',
+    },
+    act: { go: 'Go to {c}', send: 'Send to search', dog: 'Go to the dog', panel: 'Go to the panel', base: 'Back to the command post', brace: 'Stay and get down', wind: 'Check the wind', recall: 'Call the dog' },
+    lvYes: 'Someone is here', lvNo: 'Nobody here', lvHold: 'Barking alone: {s} of {n} s. Stay silent', lvHoldOn: 'Not yet. Let it bark for 30 seconds unaided.', lvSee: 'The dog has something. Go and watch it', lvDecide: 'Barking without a break, or only sniffing? You decide',
+    lvTab: 'Training', lvFree: 'Free mission', lvStart: 'Start level {n}', lvResume: 'Carry on with search {s} of {t}', lvAgain: 'Repeat the level', lvNext: 'Go to level {n}', lvNextSearch: 'Next search', lvPassed: 'Level {n} passed', lvFailed: 'Not yet. Try it again', lvDone: 'Passed', lvLearn: 'What you practise', lvPass: 'To pass', lvSources: 'Where it comes from', lvOurs: 'What the game changed', lvSource: 'Source', lvBack: 'Back to the levels', lvSearchOf: 'Search {s} of {t}', lvSoFar: 'Search {s} of {t} finished', lvSoFarBody: '{f} people located so far. The full result comes at the end.', lvRules: 'What you have practised', lvIntro: 'Five levels to practise the search method. You can start with any of them.',
+    lvDogMarks: 'The dog has stopped at one spot. Watch it.', lvDenied: 'Spot ruled out. The dog keeps searching.', lvTwice: 'You called twice. Send it again and call only once.', lvRecallOk: 'It came back on the first call. Praise it calmly and carry on.',
+    lvDrill: { wind: 'Check which way the wind goes', send: 'Send the dog. You will call it back shortly', out: 'Let it move away', recall: 'Call it now, just once', back: 'Wait in silence. Do not call again', done: '' },
+    utilMap: 'Map',
+    utilDrone: 'Drone',
+    mapTitle: 'Sector map',
+    mapClose: 'Back to the search',
+    mapLegend: { handler: 'You', dog: 'Dog', trail: 'Path walked', cells: 'Checked by the dog', found: 'Person located', clear: 'Nobody here', pending: 'To be searched', unreported: 'Not reported yet', way: 'Way in seen by the drone' },
+    droneTitle: 'Team drone',
+    droneReturn: 'Return',
+    droneLimit: 'It sees from above. It cannot see under slabs: that is the dog\'s job.',
+    msgDroneUp: 'Command clears the flight. The pilot shows you the camera.',
+    msgDroneRain: 'The drone does not take off in this rain or snow.',
+    msgDroneEmpty: 'No drone batteries left.',
+    msgDroneBusy: 'The drone is already on its way back.',
+    msgDroneHome: 'Drone on the ground. Its photos are on the map.',
+    msgDroneArea: '{c} seen from the air. Risk: {h}',
+    utilReport: 'Report',
+    areaLabel: 'Area',
+    areasLabel: 'Areas',
+    coveredLabel: 'covered',
+    locatedLabel: 'Located',
+    extractedLabel: 'Extracted',
+    trainStepReport: 'Report the area to command [O]',
+    extraction: { queued: 'extraction called', moving: 'extraction on the way', working: 'freeing the person', carrying: 'litter coming out', done: 'person handed over' },
+    msgHarnessOff: 'Harness off: the dog searches free, with nothing to snag.',
+    msgHarnessFar: 'The dog cannot reach you. Get closer to take the harness off.',
+    msgLetHimWork: 'Your dog is in scent. Stay quiet: let him work and read his behavior.',
+    msgGoToDog: 'Move up to the dog to verify the alert.',
+    msgNothingToMark: 'Nothing to mark yet: wait for the dog to alert.',
+    msgK9InVoid: 'K9 entered inaccessible collapsed void. Press [T] to see what the dog sees.',
     debriefTitle: 'INSARAG final report',
     debriefSubtitle: 'Operational handler–K9 team evaluation',
     debriefTime: 'Elapsed time',
@@ -1715,7 +1902,7 @@ export const UI_TEXT: Record<
     trainStepWind: 'Check wind drift [G]',
     trainStepFan: 'Order fan sweep search [Q]',
     trainStepDirect: 'Cast K9 to target point [2]',
-    trainStepCam: 'Open K9 harness camera [T]',
+    trainStepCam: 'See what the dog sees [T]',
     trainStepBark: 'Order bark / confirm [B/X]',
     trainStepMark: 'Paint INSARAG marking [M]',
     trainStepHydrate: 'Hydrate & rest K9 [6]',

@@ -2,6 +2,8 @@
  * Procedural Web Audio synthesizer for K9 USAR tactile immersion.
  * Zero external audio files required.
  */
+import { Voice } from './voice';
+
 export class SARAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -71,6 +73,7 @@ export class SARAudioEngine {
   }
 
   public setMuted(muted: boolean): void {
+    this.voice.setMuted(muted);
     this.muted = muted;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.65, this.ctx.currentTime, 0.05);
@@ -227,6 +230,105 @@ export class SARAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
     src.connect(hp).connect(g).connect(this.masterGain);
     src.start(now, Math.random() * 0.5, 0.6);
+  }
+
+  /** Air horn: one long blast stops the work, one long and one short resumes it, three short clear the site. */
+  public playHorn(signal: 'quiet' | 'resume' | 'evacuate'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const blasts = signal === 'quiet' ? [3] : signal === 'resume' ? [3, 1] : [1, 1, 1];
+    let at = this.ctx.currentTime + 0.05;
+    for (const len of blasts) {
+      const g = this.ctx.createGain();
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1700;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.11, at + 0.05);
+      g.gain.setValueAtTime(0.11, at + len - 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      lp.connect(g).connect(this.masterGain);
+      for (const f of [392, 494, 397]) {
+        const o = this.ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f;
+        o.connect(lp);
+        o.start(at);
+        o.stop(at + len + 0.02);
+      }
+      at += len + 0.35;
+    }
+  }
+
+  public readonly voice = new Voice();
+  private droneTone: { gain: GainNode; stop: () => void; osc: OscillatorNode[] } | null = null;
+
+  /** Rotor hum. level 0 turns it off; effort bends the pitch. */
+  public setDrone(level: number, effort = 0): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (level <= 0 || this.muted) {
+      if (this.droneTone) { this.droneTone.stop(); this.droneTone = null; }
+      return;
+    }
+    if (!this.droneTone) {
+      const gain = this.ctx.createGain(), lp = this.ctx.createBiquadFilter();
+      gain.gain.value = 0;
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      lp.connect(gain).connect(this.masterGain);
+      const osc = [181, 187, 193, 366].map((f) => {
+        const o = this.ctx!.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f;
+        o.connect(lp);
+        o.start();
+        return o;
+      });
+      this.droneTone = { gain, osc, stop: () => { for (const o of osc) o.stop(); gain.disconnect(); } };
+    }
+    const now = this.ctx.currentTime;
+    this.droneTone.gain.gain.setTargetAtTime(level * 0.05, now, 0.15);
+    this.droneTone.osc.forEach((o, i) => o.frequency.setTargetAtTime([181, 187, 193, 366][i] * (1 + effort * 0.12), now, 0.2));
+  }
+
+  private motor: { gain: GainNode; osc: OscillatorNode[]; stop: () => void } | null = null;
+  /** Diesel at a distance. */
+  public setEngine(level: number, effort: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (level < 0.02 || this.muted) {
+      if (this.motor) { this.motor.stop(); this.motor = null; }
+      return;
+    }
+    if (!this.motor) {
+      const gain = this.ctx.createGain(), lp = this.ctx.createBiquadFilter();
+      gain.gain.value = 0;
+      lp.type = 'lowpass';
+      lp.frequency.value = 260;
+      lp.connect(gain).connect(this.masterGain);
+      const osc = [41, 62, 83].map((f) => { const o = this.ctx!.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); return o; });
+      this.motor = { gain, osc, stop: () => { for (const o of osc) o.stop(); gain.disconnect(); } };
+    }
+    const now = this.ctx.currentTime;
+    this.motor.gain.gain.setTargetAtTime(level * 0.16, now, 0.2);
+    this.motor.osc.forEach((o, i) => o.frequency.setTargetAtTime([41, 62, 83][i] * (1 + effort * 0.9), now, 0.25));
+  }
+
+  /** Two side-release buckles, one after the other. */
+  public playBuckle(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    for (const at of [0, 0.13]) {
+      const now = this.ctx.currentTime + at;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2100 + at * 3000;
+      bp.Q.value = 5;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      src.connect(bp).connect(g).connect(this.masterGain);
+      src.start(now, Math.random() * 0.5, 0.06);
+    }
   }
 
   public playWindPuff(): void {

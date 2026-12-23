@@ -1,38 +1,38 @@
 import React, { useState } from 'react';
 import {
-  Camera,
   Check,
   ChevronDown,
   ChevronUp,
   CloudRain,
   Compass,
+  Drone,
   Droplets,
   Eye,
   Flashlight,
   Hand,
   Navigation,
   Pause,
+  PawPrint,
+  PersonStanding,
   Radar,
   Radio,
+  Smartphone,
   SprayCan,
   Undo2,
   Volume2,
-  VolumeX,
   Wind,
-  Smartphone,
 } from 'lucide-react';
-import { UI_TEXT, USAR_RESCUER_PORTRAIT_PATH, USAR_TEAMS, WEATHERS } from '../game/data';
-import { HudSnapshot, K9Command, Language } from '../game/types';
+import { UI_TEXT, USAR_RESCUER_PORTRAIT_PATH, WEATHERS } from '../game/data';
+import { CameraViewMode, HudSnapshot, K9Command, Language } from '../game/types';
 import { MobileTouchControls } from './MobileTouchControls';
 
 interface MissionHUDProps {
   language: Language;
   hud: HudSnapshot;
   dockOpen: boolean;
-  muted: boolean;
   onToggleDock: () => void;
   onCommand: (cmd: K9Command) => void;
-  onToggleK9Cam: () => void;
+  onView: (view: CameraViewMode) => void;
   onToggleIr: () => void;
   onToggleHeadlamp: () => void;
   onWindCheck: () => void;
@@ -40,12 +40,15 @@ interface MissionHUDProps {
   onIcsSupport: () => void;
   onCycleWeather: () => void;
   onPause: () => void;
-  onToggleMute: () => void;
   onVirtualMove: (strafe: number, forward: number) => void;
   onTouchSprint: (sprinting: boolean) => void;
   onRotateLook: (dx: number, dy: number) => void;
   onToggleCrouch: () => void;
   onContextAction: () => void;
+  onDeny: () => void;
+  onPhone: () => void;
+  onDrone: () => void;
+  onClimb: (v: number) => void;
 }
 
 function formatTime(sec: number): string {
@@ -54,8 +57,8 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function compassLabel(deg: number): string {
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+function compassLabel(deg: number, language: Language): string {
+  const dirs = language === 'es' ? ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'] : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   return dirs[Math.round(deg / 45) % 8];
 }
 
@@ -63,10 +66,9 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
   language,
   hud,
   dockOpen,
-  muted,
   onToggleDock,
   onCommand,
-  onToggleK9Cam,
+  onView,
   onToggleIr,
   onToggleHeadlamp,
   onWindCheck,
@@ -74,16 +76,22 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
   onIcsSupport,
   onCycleWeather,
   onPause,
-  onToggleMute,
   onVirtualMove,
   onTouchSprint,
   onRotateLook,
   onToggleCrouch,
   onContextAction,
+  onDeny,
+  onPhone,
+  onDrone,
+  onClimb,
 }) => {
   const txt = UI_TEXT[language];
+  /** Key hints mean nothing on a touch screen. */
+  const plain = (q: string) => (touchMode ? q.replace(/ (con|with) \[\w\]/g, '').replace(/ ?\[\w\]/g, '') : q);
   const isK9Cam = hud.cameraMode === 'k9_cam';
-  const [touchMode, setTouchMode] = useState<boolean>(() => {
+  const isDrone = hud.cameraMode === 'drone';
+  const [touchMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return (
       window.matchMedia?.('(pointer: coarse)').matches ||
@@ -102,6 +110,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
     { key: 'k9Cam', label: txt.trainStepCam },
     { key: 'barkOrConfirm', label: txt.trainStepBark },
     { key: 'markInsarag', label: txt.trainStepMark },
+    { key: 'report', label: txt.trainStepReport },
     { key: 'hydrate', label: txt.trainStepHydrate },
   ];
   const trainingDoneCount = trainingItems.reduce(
@@ -128,169 +137,115 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      {/* K9 Harness Camera Tactical Viewfinder Overlay */}
+      {/* Dog's view overlay */}
       {isK9Cam && (
         <div
           className={`pointer-events-none fixed inset-0 ${
             hud.k9CamNightVision
-              ? 'bg-[#082c1a]/22 ring-inset ring-2 ring-emerald-500/45'
+              ? 'bg-[#1b2a3d]/20 ring-inset ring-2 ring-sky-300/40'
               : 'ring-inset ring-2 ring-[#e85d04]/45'
           }`}
         >
-          {/* Corner Frame Brackets */}
-          <div className="fixed top-4 left-4 h-10 w-10 border-t-2 border-l-2 border-white/60" />
-          <div className="fixed top-4 right-4 h-10 w-10 border-t-2 border-r-2 border-white/60" />
-          <div className="fixed bottom-4 left-4 h-10 w-10 border-b-2 border-l-2 border-white/60" />
-          <div className="fixed bottom-4 right-4 h-10 w-10 border-b-2 border-r-2 border-white/60" />
-
-          {/* K9-CAM Feed Info Banner */}
-          <div className="fixed top-14 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded border border-white/20 bg-[#0b0f13]/85 px-3 py-1 font-mono text-[11px] text-white whitespace-nowrap">
-            <span className="font-semibold text-[#fb923c]">{txt.camTitle}</span>
-            <span className="text-white/30">·</span>
-            <span className="tabular-nums">
-              {txt.camSignal} {hud.k9CamSignalPct}%
-            </span>
-            <span className="text-white/30">·</span>
-            <span className="tabular-nums">{hud.k9DistanceM.toFixed(1)}m</span>
-            {hud.k9CamNightVision && (
-              <>
-                <span className="text-white/30">·</span>
-                <span className="text-emerald-400 font-semibold">IR</span>
-              </>
-            )}
-          </div>
-
           {hud.k9InVoid && (
             <div className="fixed top-24 left-1/2 -translate-x-1/2 rounded border border-amber-500/60 bg-[#1a1308]/90 px-3 py-1 text-xs font-medium text-amber-200 whitespace-nowrap">
               {txt.camVoidWarning}
             </div>
           )}
 
-          {/* Subtle center optical crosshair */}
-          <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-8 w-8 border border-white/35 rounded-full" />
         </div>
       )}
 
-      {/* Top Bar: Minimal Mission Readout + Compass/Wind + Pause/Mute */}
-      <div className="flex items-start justify-between gap-4 p-3.5 md:p-4">
-        {/* Top-Left INSARAG Mission Counter */}
-        <div className="pointer-events-auto flex flex-col gap-1 rounded border border-white/12 bg-[#0c1015]/85 px-3 py-2">
-          <div className="flex items-center gap-2 font-mono text-xs text-stone-200 tabular-nums whitespace-nowrap">
-            <span className="font-display text-sm font-bold text-[#fb923c]">{hud.insaragPhase}</span>
-            <span className="text-white/25">·</span>
-            <span>{formatTime(hud.elapsedSec)}</span>
-            <span className="text-white/25">·</span>
-            <span className="text-[11px] text-stone-300">
-              {USAR_TEAMS[hud.teamLevel].code} ({hud.teamMemberCount}p)
+      {/* What the pilot's screen shows */}
+      {isDrone && hud.drone && (
+        <div className="pointer-events-none fixed inset-0 ring-inset ring-2 ring-sky-300/40">
+          <div className="fixed top-[72px] sm:top-16 left-1/2 flex w-max max-w-[92vw] -translate-x-1/2 flex-col items-center gap-0.5 rounded border border-white/20 bg-[#0b0f13]/85 px-3 py-1.5 text-center text-xs text-white">
+            <span className="flex items-center gap-2.5 tabular-nums">
+              <Drone className="h-4 w-4 text-sky-300" />
+              <strong>{txt.droneTitle}</strong>
+              <span>{hud.drone.heightM} m</span>
+              <span className={hud.drone.battery < 25 ? 'font-bold text-red-300' : ''}>{hud.drone.battery}%</span>
             </span>
+            <span className="text-[11px] text-stone-300">{txt.droneLimit}</span>
           </div>
-          {hud.acousticPingBearingDeg !== null && hud.acousticPingDistM !== null && (
-            <div className="font-mono text-[10px] text-sky-300 tabular-nums whitespace-nowrap">
-              DELSAR {String(hud.acousticPingBearingDeg).padStart(3, '0')}° · {hud.acousticPingDistM}m ({hud.acousticPingTimer}s)
-            </div>
-          )}
-          <div className="flex items-center gap-3 text-[11px] text-stone-300 whitespace-nowrap">
-            <span>
-              {txt.victims}:{' '}
-              <strong className="font-mono text-white tabular-nums">
-                {hud.victimsConfirmed}/{hud.victimsTotal}
-              </strong>
-            </span>
-            <span>
-              {txt.markings}:{' '}
-              <strong className="font-mono text-white tabular-nums">
-                {hud.markingsPainted}/{hud.victimsTotal}
-              </strong>
-            </span>
-            {hud.falseAlerts > 0 && (
-              <span className="text-amber-300">
-                {txt.falseAlerts}: <strong className="font-mono tabular-nums">{hud.falseAlerts}</strong>
+        </div>
+      )}
+
+      {/* Top: where to go, what comes next, phone, views */}
+      <div className="flex items-start justify-between gap-2 p-3 md:p-4">
+        <div className="pointer-events-auto flex min-w-0 flex-col items-start gap-1.5">
+          <div className="flex min-w-0 items-stretch overflow-hidden rounded-lg border border-white/15 bg-[#0c1015]/85 text-white">
+            {hud.area && (
+              <span className="flex items-center gap-2 bg-[#e85d04]/90 px-2.5 py-1.5">
+                <Navigation className="h-5 w-5 shrink-0" style={{ transform: `rotate(${hud.area.relBearingDeg - 45}deg)` }} />
+                <span className="leading-none">
+                  <strong className="block font-display text-lg leading-none">{hud.area.code}</strong>
+                  <span className="text-xs tabular-nums">{hud.area.inside ? `${hud.area.covered}%` : `${hud.area.distanceM} m`}</span>
+                </span>
               </span>
             )}
+            <span className="flex min-w-0 max-w-[46vw] items-center px-2.5 py-1.5 text-[15px] font-semibold leading-tight sm:max-w-md" aria-live="polite">{hud.next}</span>
           </div>
-        </div>
-
-        {/* Top-Center Compass & Live Wind Vector */}
-        <div className="hidden sm:flex items-center gap-3 rounded border border-white/12 bg-[#0c1015]/85 px-3.5 py-2 font-mono text-xs text-stone-200 tabular-nums whitespace-nowrap">
-          <span>
-            {String(hud.headingDeg).padStart(3, '0')}° {compassLabel(hud.headingDeg)}
-          </span>
-          <span className="text-white/25">·</span>
-          <span className="flex items-center gap-1.5 text-stone-300">
-            <Wind className="h-3.5 w-3.5 text-sky-300" />
-            {compassLabel(hud.windFromDeg)} {hud.windSpeedMs.toFixed(1)} m/s
-          </span>
-          <span className="text-white/25">·</span>
-          <span className="text-stone-300">{WEATHERS[hud.weatherId].label[language]}</span>
-          <span className="text-white/25">·</span>
-          <span className="text-stone-300">{hud.ambientTempC}°C</span>
-        </div>
-
-        {/* Top-Right Minimal Actions */}
-        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleK9Cam}
-            className={`flex h-8 items-center gap-1.5 rounded border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isK9Cam
-                ? 'border-[#e85d04] bg-[#e85d04] text-white'
-                : 'border-white/15 bg-[#0c1015]/85 text-stone-200 hover:border-white/35'
-            }`}
-          >
-            <Camera className="h-3.5 w-3.5" />
-            {isK9Cam ? txt.utilHandlerCam : txt.utilK9Cam}
-            <span className="font-mono text-[10px] opacity-80">T</span>
-          </button>
-
-          {isK9Cam && (
-            <button
-              type="button"
-              onClick={onToggleIr}
-              className={`h-8 rounded border px-2.5 font-mono text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                hud.k9CamNightVision
-                  ? 'border-emerald-400 bg-emerald-600/80 text-white'
-                  : 'border-white/15 bg-[#0c1015]/85 text-stone-300 hover:text-white'
-              }`}
-            >
-              {txt.utilIr} · N
+          {hud.level && (
+            <span className="flex items-center gap-2 rounded bg-[#0c1015]/80 px-2.5 py-1 text-[13px] font-semibold text-stone-100 tabular-nums">
+              {language === 'es' ? 'Nivel' : 'Level'} {hud.level.id}{hud.level.stages > 1 ? `, ${txt.lvSearchOf.replace('{s}', String(hud.level.stage)).replace('{t}', String(hud.level.stages)).toLowerCase()}` : ''}
+              {hud.level.leftSec !== null && <span className={hud.level.leftSec < 120 ? 'text-red-300' : 'text-[#fdba74]'}>{formatTime(hud.level.leftSec)}</span>}
+            </span>
+          )}
+          {hud.level?.lesson && (
+            <p className="max-w-[min(300px,62vw)] rounded-lg border-l-4 border-sky-400 bg-[#0c1015]/90 px-3 py-2 text-[15px] leading-snug text-white" aria-live="polite">
+              {hud.level.lesson.text}
+              <span className="mt-1 block text-xs text-sky-200">{txt.lvSource}: {hud.level.lesson.source}</span>
+            </p>
+          )}
+          {(hud.k9HeatStress > 66 || hud.k9Stamina < 34) && hud.k9State !== 'hydrating' && (
+            <button type="button" onClick={() => onCommand('hydrate')} className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-300/60 bg-[#0c1015]/85 px-3 text-sm font-semibold text-sky-200">
+              <Droplets className="h-4 w-4" />{txt.cmdHydrate}
             </button>
           )}
+          {hud.extraction.filter((x) => x.state !== 'done').map((x) => (
+            <span key={x.code} className="rounded bg-[#0c1015]/75 px-2 py-0.5 text-[13px] text-emerald-300">{x.code}: {txt.extraction[x.state]}</span>
+          ))}
+          {hud.acousticPingBearingDeg !== null && hud.acousticPingDistM !== null && (
+            <span className="rounded bg-[#0c1015]/75 px-2 py-0.5 text-[13px] text-sky-300 tabular-nums">{String(hud.acousticPingBearingDeg).padStart(3, '0')}°, {hud.acousticPingDistM} m</span>
+          )}
+        </div>
 
-          <button
-            type="button"
-            onClick={() => setTouchMode((v) => !v)}
-            aria-label={language === 'es' ? 'Controles táctiles' : 'Touch controls'}
-            title={language === 'es' ? 'Controles táctiles' : 'Touch controls'}
-            className={`flex h-9 w-9 items-center justify-center rounded border transition-colors cursor-pointer ${
-              touchMode
-                ? 'border-[#e85d04] bg-[#e85d04]/25 text-orange-200'
-                : 'border-white/15 bg-[#0c1015]/85 text-stone-300 hover:text-white'
-            }`}
-          >
-            <Smartphone className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label="Audio"
-            className="flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#0c1015]/85 text-stone-300 hover:text-white cursor-pointer"
-          >
-            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={onPause}
-            aria-label="Pause"
-            className="flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#0c1015]/85 text-stone-300 hover:text-white cursor-pointer"
-          >
-            <Pause className="h-4 w-4" />
-          </button>
+        <div className="hidden items-center gap-3 rounded-lg border border-white/12 bg-[#0c1015]/80 px-3.5 py-2 text-sm text-stone-200 tabular-nums lg:flex">
+          <span>{String(hud.headingDeg).padStart(3, '0')}° {compassLabel(hud.headingDeg, language)}</span>
+          <span className="flex items-center gap-1.5"><Wind className="h-4 w-4 text-sky-300" />{compassLabel(hud.windFromDeg, language)} {hud.windSpeedMs.toFixed(1)} m/s</span>
+          <span>{WEATHERS[hud.weatherId].label[language]}, {hud.ambientTempC} °C</span>
+          <span>{formatTime(hud.elapsedSec)}</span>
+        </div>
+
+        <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
+          <div className="flex gap-2">
+            <button type="button" onClick={onPhone} aria-label={txt.utilPhone} className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-white/20 bg-[#0c1015]/85 px-3 font-semibold text-white hover:border-white/45">
+              <Smartphone className="h-5 w-5 text-[#fb923c]" /><span className="hidden text-sm sm:inline">{txt.utilPhone}</span>
+            </button>
+            <button type="button" onClick={onPause} aria-label={language === 'es' ? 'Pausa' : 'Pause'} className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-[#0c1015]/85 text-stone-200 hover:border-white/45">
+              <Pause className="h-5 w-5" />
+            </button>
+          </div>
+          {isDrone ? (
+            <button type="button" onClick={onDrone} className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-sky-300 bg-sky-700/85 px-4 font-semibold text-white"><Drone className="h-5 w-5" />{txt.droneReturn}</button>
+          ) : (
+            <div className="flex flex-col overflow-hidden rounded-lg border border-white/20 bg-[#0c1015]/85 sm:flex-row">
+              {([['side', txt.viewSide, PersonStanding], ['handler', txt.viewEyes, Eye], ['k9_cam', txt.viewDog, PawPrint]] as const).map(([id, name, Icon]) => (
+                <button key={id} type="button" onClick={() => onView(id)} aria-label={name} title={name} aria-pressed={hud.cameraMode === id} className={`flex h-11 w-12 cursor-pointer items-center justify-center ${hud.cameraMode === id ? 'bg-[#e85d04] text-white' : 'text-stone-300 hover:text-white'}`}>
+                  <Icon className="h-5 w-5" />
+                </button>
+              ))}
+            </div>
+          )}
+          {isK9Cam && (
+            <button type="button" onClick={onToggleIr} className={`h-10 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${hud.k9CamNightVision ? 'border-sky-300 bg-sky-700/80 text-white' : 'border-white/20 bg-[#0c1015]/85 text-stone-200'}`}>{txt.utilIr}</button>
+          )}
         </div>
       </div>
 
       {/* Interactive ACECC / IRO Training Checklist */}
       {hud.isTraining && (
-        <div className="pointer-events-auto fixed top-16 right-3.5 md:right-4 w-[240px] rounded border border-white/14 bg-[#0c1015]/88 overflow-hidden">
+        <div className="pointer-events-auto fixed left-3 top-[108px] md:left-4 w-[240px] rounded border border-white/14 bg-[#0c1015]/88 overflow-hidden">
           <button
             type="button"
             onClick={() => setChecklistOpen((v) => !v)}
@@ -328,7 +283,7 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
                     >
                       {done && <Check className="h-2.5 w-2.5" />}
                     </span>
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{plain(item.label)}</span>
                   </li>
                 );
               })}
@@ -343,31 +298,35 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
           <span className="font-display text-sm font-bold tracking-wide text-red-200 uppercase">
             {txt.aftershockWarn}
           </span>
-          <span className="text-[11px] text-red-100/90">{txt.aftershockSafeHint}</span>
+          <span className="text-[11px] text-red-100/90">{plain(txt.aftershockSafeHint)}</span>
         </div>
       )}
 
       {/* Subtle Handler Center Crosshair */}
-      {!isK9Cam && (
+      {hud.cameraMode === 'handler' && (
         <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
           <div className="h-1.5 w-1.5 rounded-full bg-white/80" />
         </div>
       )}
 
       {/* Contextual Interact Prompt */}
-      {hud.contextualPrompt && (
-        <div className="fixed top-[56%] left-1/2 -translate-x-1/2 flex items-center gap-2 rounded border border-[#e85d04]/70 bg-[#0d1116]/90 px-3 py-1.5 text-xs text-white whitespace-nowrap">
-          <span className="rounded bg-[#e85d04] px-1.5 py-0.5 font-mono text-[11px] font-bold">
-            {hud.contextualPrompt.key}
-          </span>
-          <span>{hud.contextualPrompt.label}</span>
+      {hud.contextualPrompt && !isDrone && !touchMode && (
+        <div className={`fixed left-1/2 flex -translate-x-1/2 gap-2 ${dockOpen ? 'bottom-[190px]' : 'bottom-[92px]'}`}>
+        <button type="button" onClick={onContextAction} className={`pointer-events-auto flex cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border border-[#fb923c] bg-[#e85d04]/92 px-4 py-2.5 text-base font-semibold text-white hover:bg-[#f26a1b]`}>
+          <span className="rounded bg-black/35 px-2 py-0.5 font-mono text-sm">{hud.contextualPrompt.key}</span>{hud.contextualPrompt.label}
+        </button>
+        {hud.contextualPrompt.alt && (
+          <button type="button" onClick={onDeny} className="pointer-events-auto flex cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border border-white/50 bg-[#0c1015]/92 px-4 py-2.5 text-base font-semibold text-white hover:border-white">
+            <span className="rounded bg-white/15 px-2 py-0.5 font-mono text-sm">Z</span>{hud.contextualPrompt.alt.label}
+          </button>
+        )}
         </div>
       )}
 
       {/* Radio / Dispatch Status Line with Real USAR Specialist Portrait */}
       {hud.radioMessage && (
         <div
-          className={`fixed bottom-[206px] md:bottom-[122px] left-1/2 -translate-x-1/2 flex max-w-[92vw] items-center gap-2.5 rounded border pl-1.5 pr-3 py-1 text-xs font-medium ${
+          className={`fixed left-1/2 flex w-max max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-lg border py-1.5 pl-1.5 pr-3 text-[15px] font-medium leading-snug ${touchMode ? 'bottom-[262px] landscape:bottom-[20px] landscape:max-w-[46vw]' : dockOpen ? 'bottom-[248px]' : 'bottom-[150px]'} ${
             hud.radioMessage.tone === 'alert'
               ? 'border-amber-500/60 bg-[#201607]/92 text-amber-200'
               : hud.radioMessage.tone === 'success'
@@ -383,12 +342,12 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
             referrerPolicy="no-referrer"
             className="h-7 w-6 rounded-sm object-cover object-top border border-white/20 shrink-0"
           />
-          <span>{hud.radioMessage.text}</span>
+          <span>{plain(hud.radioMessage.text)}</span>
         </div>
       )}
 
       {/* Subtle non-pointer-locked look hint (desktop only) */}
-      {!touchMode && !isK9Cam && !hud.pointerLocked && hud.elapsedSec < 12 && (
+      {!touchMode && !isK9Cam && !hud.pointerLocked && hud.elapsedSec < 8 && (
         <div className="fixed top-[42%] left-1/2 -translate-x-1/2 rounded bg-[#0c1015]/75 px-3 py-1 text-[11px] text-stone-300 whitespace-nowrap">
           {txt.clickToLook}
         </div>
@@ -404,14 +363,14 @@ export const MissionHUD: React.FC<MissionHUDProps> = ({
           onRotateLook={onRotateLook}
           onToggleCrouch={onToggleCrouch}
           onContextAction={onContextAction}
+          onDeny={onDeny}
           onCommand={onCommand}
-          onToggleK9Cam={onToggleK9Cam}
-          onToggleIr={onToggleIr}
           onToggleHeadlamp={onToggleHeadlamp}
           onWindCheck={onWindCheck}
           onMarkVoid={onMarkVoid}
           onIcsSupport={onIcsSupport}
           onCycleWeather={onCycleWeather}
+          onClimb={onClimb}
         />
       ) : (
         /* Collapsible Unified Bottom Tactical Dock (Desktop) */

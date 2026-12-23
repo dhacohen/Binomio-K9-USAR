@@ -4,12 +4,20 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import { BriefingOverlay } from './components/BriefingOverlay';
 import { DebriefOverlay } from './components/DebriefOverlay';
+import { BriefScene } from './components/BriefScene';
+import { HandlerPhone } from './components/HandlerPhone';
+import { RadioDialog } from './components/RadioDialog';
+import { LevelResult } from './components/LevelResult';
+import { LevelsPanel } from './components/LevelsPanel';
 import { MissionHUD } from './components/MissionHUD';
+import { judge, LevelId, LevelProgress, LevelRun, loadLevels, planLevel, saveLevels } from './game/levels';
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
-import { SARGameEngine } from './game/engine';
+import { GraphicsQuality, SARGameEngine, savedQuality, saveQuality } from './game/engine';
 import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
+import { preloadPeople } from './game/people';
 
 const STORAGE_KEY = 'binomio_k9_usar_records_v1';
 
@@ -46,13 +54,34 @@ export default function App() {
   const [deploymentZoneId, setDeploymentZoneId] = useState<string>('boo');
   const [weatherId, setWeatherId] = useState<WeatherId>('clear_dust');
   const [dynamicWeather, setDynamicWeather] = useState(true);
+  const [quality, setQuality] = useState<GraphicsQuality>(() => savedQuality());
   const [muted, setMuted] = useState(false);
+  /** What the menu shows now, for a renderer rebuilt with another graphics setting. */
+  const chosen = useRef<(e: SARGameEngine) => void>(() => undefined);
   const [dockOpen, setDockOpen] = useState(true);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [debrief, setDebrief] = useState<MissionDebrief | null>(null);
   const [records, setRecords] = useState<RecordsMap>(() => loadRecords());
   const [contextLost, setContextLost] = useState(false);
+  const [menuTab, setMenuTab] = useState<'levels' | 'free'>('levels');
+  const [progress, setProgress] = useState<LevelProgress>(() => loadLevels());
+  /** The level on screen; kept in a ref too because the engine reports back outside of React. */
+  const [run, setRunState] = useState<LevelRun | null>(null);
+  const runRef = useRef<LevelRun | null>(null);
+  const setRun = (r: LevelRun | null) => { runRef.current = r; setRunState(r); };
 
+  chosen.current = (e) => {
+    e.setLanguage(language);
+    if (scenarioId !== 'hatay') e.setScenario(scenarioId);
+    if (breedId !== 'malinois') e.setBreed(breedId);
+    if (teamLevel !== 'heavy') e.setTeamLevel(teamLevel);
+    e.setDeploymentZone(deploymentZoneId);
+    e.setWeather(weatherId);
+    e.setDynamicWeather(dynamicWeather);
+    e.setMuted(muted);
+  };
+  const firstEngine = useRef(true);
+  useEffect(() => { preloadPeople(); }, []);
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -62,14 +91,28 @@ export default function App() {
         setHud(snapshot);
       },
       onMissionComplete: (report) => {
+        const cur = runRef.current;
+        if (cur && report.search) {
+          const next: LevelRun = { ...cur, results: [...cur.results, report.search] };
+          setRun(next);
+          const done = next.results.length >= next.plans.length, passed = done && judge(next.level, next.results, 'es').passed;
+          setProgress((p) => {
+            const q: LevelProgress = { passed: passed ? { ...p.passed, [next.level]: new Date().toISOString() } : p.passed, run: done ? null : next };
+            saveLevels(q);
+            return q;
+          });
+          return;
+        }
         setRecords(saveRecord(report.scenarioId, report.overallScore));
         setDebrief(report);
       },
       onContextLost: () => {
         setContextLost(true);
       },
-    });
+    }, quality);
     engineRef.current = engine;
+    if (!firstEngine.current) chosen.current(engine);
+    firstEngine.current = false;
 
     const handleGlobalKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyH') {
@@ -83,7 +126,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [quality]);
 
   const handleLanguageChange = (lang: Language) => {
     setLanguage(lang);
@@ -134,7 +177,31 @@ export default function App() {
 
   const handleStart = () => {
     setDebrief(null);
+    const cur = runRef.current;
+    if (cur) { startSearch(cur); return; }
     engineRef.current?.startMission();
+  };
+
+  /** Plays the next search of a level; the dog brings its tiredness when two run back to back. */
+  const startSearch = (r: LevelRun) => {
+    const engine = engineRef.current, plan = r.plans[r.results.length], last = r.results[r.results.length - 1];
+    if (!engine || !plan) return;
+    setRun(r);
+    engine.setStage(plan, last ? { stamina: last.stamina, heat: last.heat } : null);
+    engine.startMission();
+  };
+
+  const startLevel = (id: LevelId) => startSearch({ level: id, plans: planLevel(id), results: [] });
+
+  const leaveLevel = () => {
+    setRun(null);
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setStage(null);
+    engine.returnToBriefing();
+    engine.showScenario(scenarioId, weatherId, dynamicWeather);
+    engine.setTeamLevel(teamLevel);
+    engine.setDeploymentZone(deploymentZoneId);
   };
 
   const handleCommand = (cmd: K9Command) => {
@@ -196,18 +263,22 @@ export default function App() {
           onDynamicWeatherChange={handleDynamicWeatherChange}
           onToggleMute={handleToggleMute}
           onStart={handleStart}
+          tab={menuTab}
+          onTab={setMenuTab}
+          quality={quality}
+          onQuality={(q) => { saveQuality(q); setQuality(q); }}
+          levels={<LevelsPanel language={language} progress={progress} breedId={breedId} onBreed={handleBreedChange} onStart={startLevel} onResume={() => progress.run && startSearch(progress.run)} />}
         />
       )}
 
-      {(phase === 'playing' || phase === 'paused') && hud && (
+      {(phase === 'playing' || phase === 'paused') && hud && !hud.panel && (!hud.brief || hud.brief.stage === 'walk') && (
         <MissionHUD
           language={language}
           hud={hud}
           dockOpen={dockOpen}
-          muted={muted}
           onToggleDock={() => setDockOpen((p) => !p)}
           onCommand={handleCommand}
-          onToggleK9Cam={() => engineRef.current?.toggleCameraMode()}
+          onView={(v) => engineRef.current?.setView(v)}
           onToggleIr={() => engineRef.current?.toggleK9CamIr()}
           onToggleHeadlamp={() => engineRef.current?.toggleHeadlamp()}
           onWindCheck={() => engineRef.current?.triggerWindCheck()}
@@ -217,14 +288,43 @@ export default function App() {
             engineRef.current?.cycleWeather();
           }}
           onPause={() => engineRef.current?.setPaused(true)}
-          onToggleMute={handleToggleMute}
           onVirtualMove={(sx, fy) => engineRef.current?.setVirtualMove(sx, fy)}
           onTouchSprint={(s) => engineRef.current?.setTouchSprint(s)}
           onRotateLook={(dx, dy) => engineRef.current?.rotateLookBy(dx, dy)}
           onToggleCrouch={() => engineRef.current?.toggleCrouch()}
           onContextAction={() => engineRef.current?.triggerContextAction()}
+          onDeny={() => engineRef.current?.denyAlert()}
+          onPhone={() => engineRef.current?.openPhone('orders')}
+          onDrone={() => engineRef.current?.toggleDrone()}
+          onClimb={(v) => engineRef.current?.setClimb(v)}
         />
       )}
+
+      {phase === 'playing' && hud?.brief && (
+        <BriefScene
+          language={language}
+          brief={hud.brief}
+          voice={hud.voice}
+          onAdvance={() => engineRef.current?.advanceBrief()}
+          onAnswer={(id) => engineRef.current?.answerBrief(id)}
+          onSkip={() => engineRef.current?.skipBrief()}
+          onVoice={(on) => engineRef.current?.setVoice(on)}
+        />
+      )}
+
+      {phase === 'playing' && hud?.phone && !hud.panel && (
+        <HandlerPhone
+          language={language}
+          phone={hud.phone}
+          hud={hud}
+          onTab={(tab) => engineRef.current?.openPhone(tab)}
+          onAsk={(id) => engineRef.current?.askCommand(id)}
+          onReplay={() => engineRef.current?.replayBrief()}
+          onDrone={() => engineRef.current?.toggleDrone()}
+        />
+      )}
+
+      {phase === 'playing' && hud?.panel && <RadioDialog panel={hud.panel} onConfirm={() => engineRef.current?.confirmPanel()} />}
 
       {phase === 'paused' && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#090c10]/72 p-4">
@@ -237,6 +337,9 @@ export default function App() {
             >
               {txt.resume}
             </button>
+            <button type="button" onClick={handleToggleMute} className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded border border-white/15 bg-[#171d24] px-4 py-2 text-sm text-stone-200 hover:border-white/35">
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}{language === 'es' ? (muted ? 'Activar sonido' : 'Quitar sonido') : muted ? 'Sound on' : 'Sound off'}
+            </button>
             <button
               type="button"
               onClick={handleStart}
@@ -246,16 +349,20 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => engineRef.current?.returnToBriefing()}
+              onClick={() => (run ? leaveLevel() : engineRef.current?.returnToBriefing())}
               className="rounded border border-white/12 bg-transparent px-4 py-2 text-sm text-stone-300 hover:text-white cursor-pointer"
             >
-              {txt.changeSetup}
+              {run ? txt.lvBack : txt.changeSetup}
             </button>
           </div>
         </div>
       )}
 
-      {phase === 'debrief' && debrief && (
+      {phase === 'debrief' && run && run.results.length > 0 && (
+        <LevelResult language={language} run={run} onNextSearch={() => startSearch(run)} onAgain={() => startLevel(run.level)} onLevel={startLevel} onBack={leaveLevel} />
+      )}
+
+      {phase === 'debrief' && !run && debrief && (
         <DebriefOverlay
           language={language}
           debrief={debrief}

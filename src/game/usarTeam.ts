@@ -1,397 +1,171 @@
 import * as THREE from 'three';
-import {
-  createContactShadowTexture,
-  createTacticalFabricTextureSet,
-  createTacticalFaceTexture,
-} from './textures';
+import { CrewFigure } from './crew';
+import { clothMaterial } from './gear';
+import { boneFrame, CREW, orient, Person, reach, restBones, setHand, Who } from './people';
+import { blend, box, capsule, Field, limb, meshField, P3, tint } from './sdfMesh';
+import { createContactShadowTexture } from './textures';
 import { UsarMemberRole } from './types';
+
+/** People who hold their post: the base team at work, and whoever is trapped. */
 
 export interface UsarNpcHandle {
   group: THREE.Group;
-  headGroup: THREE.Group;
-  armRight: THREE.Group;
-  phaseOffset: number;
-  baseYaw: number;
   role: UsarMemberRole['role'];
+  /** Breathing, weight shifts, looking around and small working gestures. */
+  update: (time: number) => void;
   dispose: () => void;
 }
 
-/**
- * High-detail tactical USAR operator model inspired by modern tactical rescue shooters:
- * - Ripstop PBR fabric uniform with bump/roughness maps & concrete dust wear
- * - Contoured MOLLE rescue plate carrier with shoulder pads, pouches, radio PTT & glowstick
- * - Detailed face texture (eyes, brows, stubble) + sculpted nose & neck gaiter option
- * - High-cut tactical rescue helmet with side accessory rails, NVG/headlamp shroud,
- *   reflective dark-tint goggles resting on the brow, and comms headset with boom mic
- * - Articulated thighs/kneepads/calves/lace-up boots & gloved hands with role equipment
- */
-export function buildUsarTeamNpc(
-  spec: UsarMemberRole,
-  position: [number, number, number],
-  baseYaw: number,
-  phaseOffset: number
-): UsarNpcHandle {
-  const group = new THREE.Group();
-  group.position.set(position[0], position[1], position[2]);
-  group.rotation.y = baseYaw;
+type Pose = 'tablet' | 'radio' | 'hip' | 'carry' | 'relaxed';
+const POSE_BY_ROLE = {
+  ic: 'radio', rescue: 'hip', medical: 'relaxed', engineer: 'tablet', acoustic: 'carry', logistics: 'tablet',
+} as Record<UsarMemberRole['role'], Pose>;
 
-  const disposables: Array<{ dispose: () => void }> = [];
+interface ArmPose { elbow: P3; wrist: P3; curl: number; dir: P3; palm: P3 }
+/** Joint targets for the arm on the +x side of someone standing; the other side mirrors x. */
+const ARMS: Record<string, ArmPose> = {
+  down: { elbow: [0.255, 1.145, -0.05], wrist: [0.27, 0.9, 0.05], curl: 0.5, dir: [-0.12, -1, 0.2], palm: [-1, 0, 0] },
+  hip: { elbow: [0.42, 1.2, -0.16], wrist: [0.225, 1.03, -0.01], curl: 0.65, dir: [-0.75, -0.55, 0.3], palm: [-0.4, 0.1, -0.9] },
+  hold: { elbow: [0.27, 1.12, -0.02], wrist: [0.15, 1.13, 0.255], curl: 0.45, dir: [-0.5, 0.15, 0.85], palm: [-0.35, 0.9, -0.1] },
+  chest: { elbow: [0.29, 1.14, 0.02], wrist: [0.135, 1.33, 0.215], curl: 0.85, dir: [-0.5, 0.75, 0.2], palm: [-0.55, 0, -0.85] },
+  carry: { elbow: [0.27, 1.14, -0.05], wrist: [0.29, 0.885, 0.0], curl: 1, dir: [0, -1, 0.05], palm: [-1, 0, 0] },
+};
+const POSES: Record<Pose, { left: string; right: string }> = {
+  tablet: { left: 'hold', right: 'hold' }, radio: { left: 'down', right: 'chest' }, hip: { left: 'hip', right: 'hip' }, carry: { left: 'down', right: 'carry' }, relaxed: { left: 'down', right: 'hip' },
+};
 
-  // Grounded contact shadow decal
-  const shadowTex = createContactShadowTexture();
-  const shadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
-  shadowGeo.rotateX(-Math.PI / 2);
-  const shadowMat = new THREE.MeshBasicMaterial({
-    map: shadowTex,
-    transparent: true,
-    depthWrite: false,
-    opacity: 0.56,
-  });
-  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-  shadow.position.y = 0.025;
-  group.add(shadow);
-  disposables.push(shadowTex, shadowGeo, shadowMat);
+const BACK_LABEL: Record<string, string> = {
+  ic: 'OPERACIONES', rescue: 'RESCATE', medical: 'MÉDICO', engineer: 'ESTRUCTURAS', acoustic: 'BÚSQUEDA', logistics: 'LOGÍSTICA',
+};
+const BACK = new THREE.Vector3(0, 0, -1), FWD = new THREE.Vector3(0, 0, 1);
 
-  // Procedural PBR ripstop fabric maps & face skin
-  const uniformSet = createTacticalFabricTextureSet(0x28313b, 4, 0.24);
-  const vestSet = createTacticalFabricTextureSet(spec.vestColor, 4, 0.16);
-  const skinTones = ['#d2a68a', '#be8c6e', '#e0baa0', '#a67458'];
-  const skinHex = skinTones[Math.abs(spec.id.charCodeAt(0) + spec.id.charCodeAt(spec.id.length - 1)) % skinTones.length];
-  const faceTex = createTacticalFaceTexture(skinHex, 4);
-
-  disposables.push(
-    uniformSet.map,
-    uniformSet.bumpMap,
-    uniformSet.roughnessMap,
-    vestSet.map,
-    vestSet.bumpMap,
-    vestSet.roughnessMap,
-    faceTex
-  );
-
-  const uniformMat = new THREE.MeshStandardMaterial({
-    map: uniformSet.map,
-    bumpMap: uniformSet.bumpMap,
-    bumpScale: 0.035,
-    roughnessMap: uniformSet.roughnessMap,
-    roughness: 0.88,
-    metalness: 0.03,
-  });
-  const vestMat = new THREE.MeshStandardMaterial({
-    map: vestSet.map,
-    bumpMap: vestSet.bumpMap,
-    bumpScale: 0.04,
-    roughnessMap: vestSet.roughnessMap,
-    roughness: 0.78,
-    metalness: 0.06,
-  });
-  const gearDarkMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.62, metalness: 0.28 });
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.44, metalness: 0.25 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xdce3ea, roughness: 0.26, metalness: 0.58 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x181513, roughness: 0.72, metalness: 0.08 });
-  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.74, metalness: 0.02 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.74 });
-  const helmetMat = new THREE.MeshPhysicalMaterial({
-    color: spec.helmetColor,
-    roughness: 0.3,
-    metalness: 0.14,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.28,
-  });
-  const visorMat = new THREE.MeshPhysicalMaterial({
-    color: 0x111827,
-    roughness: 0.08,
-    metalness: 0.75,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-  });
-  const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xfefce8,
-    emissive: 0xfde047,
-    emissiveIntensity: 1.25,
-  });
-  const chemMat = new THREE.MeshStandardMaterial({
-    color: 0x22c55e,
-    emissive: 0x16a34a,
-    emissiveIntensity: 1.1,
-  });
-  disposables.push(
-    uniformMat,
-    vestMat,
-    gearDarkMat,
-    padMat,
-    stripeMat,
-    bootMat,
-    faceMat,
-    skinMat,
-    helmetMat,
-    visorMat,
-    lampMat,
-    chemMat
-  );
-
-  // Legs: distinct thighs, cargo pockets, tactical kneepads, calves, and lace-up boots
-  const thighGeo = new THREE.CylinderGeometry(0.082, 0.102, 0.44, 12);
-  const calfGeo = new THREE.CylinderGeometry(0.068, 0.082, 0.42, 12);
-  const kneeGeo = new THREE.BoxGeometry(0.11, 0.13, 0.055);
-  const cargoGeo = new THREE.BoxGeometry(0.045, 0.17, 0.14);
-  const bootUpperGeo = new THREE.BoxGeometry(0.125, 0.11, 0.22);
-  const soleGeo = new THREE.BoxGeometry(0.134, 0.036, 0.245);
-
-  [-1, 1].forEach((s) => {
-    const leg = new THREE.Group();
-    leg.position.set(s * 0.118, 0, 0);
-    const thigh = new THREE.Mesh(thighGeo, uniformMat);
-    thigh.position.y = 0.72;
-    thigh.castShadow = true;
-    const calf = new THREE.Mesh(calfGeo, uniformMat);
-    calf.position.y = 0.31;
-    calf.castShadow = true;
-    const knee = new THREE.Mesh(kneeGeo, padMat);
-    knee.position.set(0, 0.5, 0.082);
-    const cargo = new THREE.Mesh(cargoGeo, uniformMat);
-    cargo.position.set(s * 0.098, 0.68, 0);
-    const boot = new THREE.Mesh(bootUpperGeo, bootMat);
-    boot.position.set(0, 0.075, 0.032);
-    const sole = new THREE.Mesh(soleGeo, padMat);
-    sole.position.set(0, 0.018, 0.038);
-    leg.add(thigh, calf, knee, cargo, boot, sole);
-    group.add(leg);
-  });
-
-  // Pelvis / tactical rigger belt with dump pouch & holster
-  const pelvisGeo = new THREE.CylinderGeometry(0.19, 0.2, 0.2, 14);
-  const pelvis = new THREE.Mesh(pelvisGeo, uniformMat);
-  pelvis.position.y = 0.92;
-  pelvis.scale.set(1.12, 1, 0.76);
-  const beltGeo = new THREE.BoxGeometry(0.45, 0.075, 0.31);
-  const belt = new THREE.Mesh(beltGeo, gearDarkMat);
-  belt.position.y = 0.96;
-  const dumpGeo = new THREE.BoxGeometry(0.12, 0.15, 0.09);
-  const dump = new THREE.Mesh(dumpGeo, gearDarkMat);
-  dump.position.set(-0.22, 0.89, -0.04);
-  group.add(pelvis, belt, dump);
-
-  // Broad upper torso + contoured MOLLE plate-carrier vest + silver reflective USAR bands
-  const torsoGeo = new THREE.CylinderGeometry(0.225, 0.185, 0.54, 16);
-  const torso = new THREE.Mesh(torsoGeo, vestMat);
-  torso.position.y = 1.24;
-  torso.scale.set(1.15, 1, 0.74);
-  torso.castShadow = true;
-  group.add(torso);
-
-  const plateFrontGeo = new THREE.BoxGeometry(0.29, 0.34, 0.08);
-  const plateF = new THREE.Mesh(plateFrontGeo, gearDarkMat);
-  plateF.position.set(0, 1.26, 0.145);
-  const plateB = new THREE.Mesh(plateFrontGeo, gearDarkMat);
-  plateB.position.set(0, 1.26, -0.145);
-
-  const stripeGeo = new THREE.BoxGeometry(0.47, 0.048, 0.32);
-  const sLow = new THREE.Mesh(stripeGeo, stripeMat);
-  sLow.position.y = 1.09;
-  const sHigh = new THREE.Mesh(stripeGeo, stripeMat);
-  sHigh.position.y = 1.38;
-
-  // Front MOLLE utility pouches + glowstick chemlight
-  const pouchGeo = new THREE.BoxGeometry(0.082, 0.13, 0.055);
-  [-0.095, 0, 0.095].forEach((px) => {
-    const p = new THREE.Mesh(pouchGeo, vestMat);
-    p.position.set(px, 1.15, 0.19);
-    group.add(p);
-  });
-  const chemGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.11, 6);
-  const chem = new THREE.Mesh(chemGeo, chemMat);
-  chem.position.set(0.14, 1.36, 0.185);
-  chem.rotation.z = 0.25;
-
-  // Shoulder-mounted tactical radio & whip antenna
-  const radioGeo = new THREE.BoxGeometry(0.068, 0.14, 0.045);
-  const radio = new THREE.Mesh(radioGeo, gearDarkMat);
-  radio.position.set(-0.15, 1.44, 0.15);
-  const antGeo = new THREE.CylinderGeometry(0.004, 0.006, 0.26, 6);
-  const ant = new THREE.Mesh(antGeo, gearDarkMat);
-  ant.position.set(-0.16, 1.6, 0.15);
-  group.add(plateF, plateB, sLow, sHigh, chem, radio, ant);
-
-  // Articulated shoulders, upper arms, elbow pads, forearms, gloved hands
-  const buildArm = (side: -1 | 1): THREE.Group => {
-    const ag = new THREE.Group();
-    ag.position.set(side * 0.295, 1.44, 0);
-    const shGeo = new THREE.SphereGeometry(0.082, 10, 8);
-    const sh = new THREE.Mesh(shGeo, uniformMat);
-    const upperGeo = new THREE.CylinderGeometry(0.058, 0.068, 0.28, 10);
-    const upper = new THREE.Mesh(upperGeo, uniformMat);
-    upper.position.y = -0.14;
-    upper.castShadow = true;
-    const elbowGeo = new THREE.SphereGeometry(0.058, 8, 8);
-    const elbow = new THREE.Mesh(elbowGeo, padMat);
-    elbow.position.set(0, -0.27, -0.015);
-    const foreGeo = new THREE.CylinderGeometry(0.046, 0.056, 0.26, 10);
-    const fore = new THREE.Mesh(foreGeo, uniformMat);
-    fore.position.set(0, -0.39, 0.03);
-    fore.rotation.x = -0.32;
-    const gloveGeo = new THREE.BoxGeometry(0.072, 0.085, 0.052);
-    const glove = new THREE.Mesh(gloveGeo, gearDarkMat);
-    glove.position.set(0, -0.52, 0.078);
-    ag.add(sh, upper, elbow, fore, glove);
-    disposables.push(shGeo, upperGeo, elbowGeo, foreGeo, gloveGeo);
-    return ag;
-  };
-
-  const armLeft = buildArm(-1);
-  armLeft.rotation.x = spec.role === 'ic' || spec.role === 'engineer' ? -0.45 : -0.14;
-  group.add(armLeft);
-
-  const armRight = buildArm(1);
-  armRight.rotation.x = -0.16;
-  group.add(armRight);
-
-  // Role-specific equipment props
-  if (spec.role === 'ic' || spec.role === 'engineer') {
-    const padGeo = new THREE.BoxGeometry(0.3, 0.025, 0.22);
-    const tablet = new THREE.Mesh(padGeo, gearDarkMat);
-    tablet.position.set(0.02, -0.5, 0.16);
-    tablet.rotation.x = 0.48;
-    const scrGeo = new THREE.PlaneGeometry(0.24, 0.16);
-    const scrMat = new THREE.MeshStandardMaterial({
-      color: 0x0c4a6e,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.7,
-    });
-    const scr = new THREE.Mesh(scrGeo, scrMat);
-    scr.position.set(0, 0.015, 0);
-    scr.rotation.x = -Math.PI / 2;
-    tablet.add(scr);
-    armLeft.add(tablet);
-    disposables.push(padGeo, scrGeo, scrMat);
-  } else if (spec.role === 'medical') {
-    const packGeo = new THREE.BoxGeometry(0.34, 0.42, 0.18);
-    const packMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72 });
-    const pack = new THREE.Mesh(packGeo, packMat);
-    pack.position.set(0, 1.24, -0.25);
-    pack.castShadow = true;
-    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.02), stripeMat);
-    crossH.position.set(0, 1.26, -0.345);
-    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.02), stripeMat);
-    crossV.position.set(0, 1.26, -0.345);
-    group.add(pack, crossH, crossV);
-    disposables.push(packGeo, packMat, crossH.geometry, crossV.geometry);
-  } else if (spec.role === 'acoustic') {
-    const caseGeo = new THREE.BoxGeometry(0.3, 0.24, 0.18);
-    const caseMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.48 });
-    const acBox = new THREE.Mesh(caseGeo, caseMat);
-    acBox.position.set(0, -0.5, 0.12);
-    armRight.add(acBox);
-    disposables.push(caseGeo, caseMat);
+class PostedFigure extends CrewFigure {
+  private readonly beat: number;
+  constructor(label: string, vest: number, helmet: number, who: Who, medic: boolean, detail: number, own: Array<{ dispose: () => void }>, private readonly pose: Pose, lean: number) {
+    super(label, vest, helmet, who, medic, detail, own, pose === 'hip' || pose === 'carry' ? 'rescate' : 'base');
+    this.beat = lean * 7.1;
+    const b = this.bones, k = lean % 2 < 1 ? 1 : -1;
+    // Weight over one leg: hips to that side, the other knee loose and its foot turned out
+    b.pelvis.position.x = 0.024 * k;
+    b.pelvis.position.y -= 0.014;
+    b.pelvis.rotation.z = -0.045 * k;
+    b.spine.rotation.z = 0.055 * k;
+    b.chest.rotation.z = 0.012 * k;
+    b.chest.rotation.y = 0.05 * k;
+    this.group.updateMatrixWorld(true);
+    for (const s of [-1, 1] as const) {
+      const K = s > 0 ? 'R' : 'L', loose = s !== k, foot = new THREE.Vector3(s * (loose ? 0.15 : 0.11), 0.13, loose ? 0.05 : -0.03), out = s * (loose ? 0.42 : 0.14);
+      reach(b[`thigh${K}`], b[`shin${K}`], b[`foot${K}`], foot, new THREE.Vector3(Math.sin(out), 0, Math.cos(out)), FWD);
+      orient(b[`foot${K}`], new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.sin(out), 0, Math.cos(out)));
+      const a = ARMS[s > 0 ? POSES[pose].left : POSES[pose].right], m = (p: P3) => new THREE.Vector3(p[0] * s, p[1], p[2]), sh = new THREE.Vector3(s * 0.186, 1.42, -0.012);
+      const mid = m(a.wrist).add(sh).multiplyScalar(0.5);
+      reach(b[`arm${K}`], b[`fore${K}`], b[`hand${K}`], m(a.wrist), m(a.elbow).sub(mid).normalize(), BACK);
+      setHand(b, K, m(a.dir).normalize(), m(a.palm).normalize(), a.curl);
+    }
   }
 
-  // Head + textured weathered face + neck + high-cut tactical helmet + goggles + comms headset + boom mic
-  const neckGeo = new THREE.CylinderGeometry(0.068, 0.082, 0.14, 10);
-  const neck = new THREE.Mesh(neckGeo, skinMat);
-  neck.position.y = 1.54;
-  group.add(neck);
+  /** Something modelled in the standing person's coordinates, hung from a bone. */
+  public attach(bone: string, o: THREE.Object3D): void {
+    const holder = this.bones[bone];
+    this.group.updateMatrixWorld(true);
+    this.group.add(o);
+    this.group.updateMatrixWorld(true);
+    holder.attach(o);
+  }
 
-  const headGroup = new THREE.Group();
-  headGroup.position.y = 1.66;
+  public idle(time: number, dt: number): void {
+    const b = this.bones, t = time + this.beat, breath = Math.sin(t * 1.35);
+    this.blink(dt);
+    b.spine.rotation.x = Math.sin(t * 0.23 + 1) * 0.008 + breath * 0.004;
+    b.chest.rotation.x = breath * 0.008;
+    // Look around: hold a direction, then turn to the next one
+    const look = (k: number) => Math.sin(k * 12.9898 + this.beat) * 0.75;
+    const seg = t / 4.2, k = Math.floor(seg), f = Math.min(1, (seg - k) * 5), e = f * f * (3 - 2 * f), L = THREE.MathUtils.lerp;
+    const reading = this.pose === 'tablet' && k % 3 !== 0, before = this.pose === 'tablet' && (k - 1) % 3 !== 0;
+    b.head.rotation.y = L(before ? 0 : look(k - 1), reading ? 0 : look(k), e);
+    b.head.rotation.x = L(before ? 0.46 : 0.05, reading ? 0.46 : 0.05, e);
+    this.look[0] = this.pose === 'radio' && Math.sin(t * 0.5) > 0.3 ? Math.max(0, Math.sin(t * 17.3) * 0.5 + Math.sin(t * 11.1) * 0.4) * 0.6 : 0;
+  }
+}
 
-  const headGeo = new THREE.SphereGeometry(0.118, 16, 14);
-  const head = new THREE.Mesh(headGeo, faceMat);
-  head.scale.set(0.94, 1.08, 0.98);
-  head.rotation.y = -Math.PI / 2; // Align painted eyes/mouth forward along +Z
-  head.castShadow = true;
+export function buildUsarTeamNpc(spec: UsarMemberRole, position: [number, number, number], baseYaw: number, phaseOffset: number, detail = 1): UsarNpcHandle {
+  const own: Array<{ dispose: () => void }> = [];
+  const pose = POSE_BY_ROLE[spec.role] ?? 'relaxed', code = spec.id.charCodeAt(0) * 7 + spec.id.charCodeAt(spec.id.length - 1) * 13;
+  const f = new PostedFigure(BACK_LABEL[spec.role] ?? 'RESCATE', spec.vestColor, spec.helmetColor, CREW[(code + Math.round(phaseOffset)) % CREW.length], spec.role === 'medical', detail, own, pose, phaseOffset), group = f.group;
 
-  const noseGeo = new THREE.ConeGeometry(0.018, 0.042, 6);
-  noseGeo.rotateX(Math.PI / 2);
-  const nose = new THREE.Mesh(noseGeo, skinMat);
-  nose.position.set(0, -0.004, 0.116);
+  const shadowTex = createContactShadowTexture(), shadowGeo = new THREE.PlaneGeometry(1.0, 0.85);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.5 }), shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.position.y = 0.02;
+  group.add(shadow);
+  const hard = clothMaterial({ roughness: 0.55, scale: 14, bump: 0.25, dust: 0.2 });
+  own.push(shadowTex, shadowGeo, shadowMat, hard);
 
-  // High-cut tactical rescue helmet shell
-  const helmGeo = new THREE.SphereGeometry(0.136, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  const helm = new THREE.Mesh(helmGeo, helmetMat);
-  helm.position.y = 0.024;
-  helm.scale.set(1.04, 1.0, 1.1);
-  helm.castShadow = true;
-
-  // Side ARC rails & NVG/headlamp shroud mount
-  const shroudGeo = new THREE.BoxGeometry(0.066, 0.048, 0.028);
-  const shroud = new THREE.Mesh(shroudGeo, gearDarkMat);
-  shroud.position.set(0, 0.082, 0.136);
-  const railGeo = new THREE.BoxGeometry(0.02, 0.036, 0.14);
-  const railL = new THREE.Mesh(railGeo, gearDarkMat);
-  railL.position.set(-0.132, 0.042, 0.02);
-  const railR = new THREE.Mesh(railGeo, gearDarkMat);
-  railR.position.set(0.132, 0.042, 0.02);
-
-  // Front LED headlamp
-  const lampGeo = new THREE.BoxGeometry(0.056, 0.028, 0.026);
-  const lamp = new THREE.Mesh(lampGeo, lampMat);
-  lamp.position.set(0, 0.084, 0.15);
-
-  // Dark-tint reflective tactical goggles on brow
-  const goggleFrameGeo = new THREE.BoxGeometry(0.19, 0.068, 0.048);
-  const goggleFrame = new THREE.Mesh(goggleFrameGeo, gearDarkMat);
-  goggleFrame.position.set(0, 0.055, 0.112);
-  goggleFrame.rotation.x = -0.22;
-  const goggleLensGeo = new THREE.BoxGeometry(0.168, 0.05, 0.018);
-  const goggleLens = new THREE.Mesh(goggleLensGeo, visorMat);
-  goggleLens.position.set(0, 0.055, 0.136);
-  goggleLens.rotation.x = -0.22;
-
-  // Comms headset ear cups + boom mic
-  const cupGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.032, 12);
-  cupGeo.rotateZ(Math.PI / 2);
-  const cupL = new THREE.Mesh(cupGeo, gearDarkMat);
-  cupL.position.set(-0.118, 0.0, 0.0);
-  const cupR = new THREE.Mesh(cupGeo, gearDarkMat);
-  cupR.position.set(0.118, 0.0, 0.0);
-  const micGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.13, 6);
-  micGeo.rotateX(Math.PI / 2);
-  const mic = new THREE.Mesh(micGeo, gearDarkMat);
-  mic.position.set(-0.088, -0.042, 0.085);
-  mic.rotation.y = 0.45;
-
-  headGroup.add(head, nose, helm, shroud, railL, railR, lamp, goggleFrame, goggleLens, cupL, cupR, mic);
-  group.add(headGroup);
-
-  disposables.push(
-    thighGeo,
-    calfGeo,
-    kneeGeo,
-    cargoGeo,
-    bootUpperGeo,
-    soleGeo,
-    pelvisGeo,
-    beltGeo,
-    dumpGeo,
-    torsoGeo,
-    plateFrontGeo,
-    stripeGeo,
-    pouchGeo,
-    chemGeo,
-    radioGeo,
-    antGeo,
-    neckGeo,
-    headGeo,
-    noseGeo,
-    helmGeo,
-    shroudGeo,
-    railGeo,
-    lampGeo,
-    goggleFrameGeo,
-    goggleLensGeo,
-    cupGeo,
-    micGeo
-  );
-
+  // What each specialist is holding or carrying
+  const prop = (q: Field, lo: P3, hi: P3, col: number | ((x: number, y: number, z: number, o: THREE.Color) => void), st: number, bone: string) => {
+    const g = tint(meshField(q, lo, hi, st), col), m = new THREE.Mesh(g, hard);
+    own.push(g);
+    m.castShadow = m.receiveShadow = true;
+    f.attach(bone, m);
+  };
+  if (pose === 'tablet') {
+    prop(box([0, 1.165, 0.36], [0.125, 0.009, 0.088], 0.006, 0, 0.5), [-0.15, 1.08, 0.25], [0.15, 1.26, 0.47], 0x1c1f22, 0.007, 'chest');
+    const geo = new THREE.PlaneGeometry(0.225, 0.15), mat = new THREE.MeshStandardMaterial({ color: 0x0b1a22, emissive: 0x3f86a6, emissiveIntensity: 0.5, roughness: 0.2 }), scr = new THREE.Mesh(geo, mat);
+    scr.position.set(0, 1.174, 0.355);
+    scr.rotation.x = -Math.PI / 2 + 0.5;
+    f.attach('chest', scr);
+    own.push(geo, mat);
+  } else if (pose === 'radio') {
+    prop(blend(0, box([-0.09, 1.415, 0.262], [0.028, 0.06, 0.017], 0.007), capsule([-0.108, 1.47, 0.262], [-0.11, 1.61, 0.262], 0.0065, 0.0045)), [-0.15, 1.33, 0.22], [-0.04, 1.63, 0.3], 0x15171a, 0.006, 'handL');
+  } else if (pose === 'carry') {
+    prop(blend(0.004, box([-0.295, 0.62, 0.0], [0.09, 0.12, 0.17], 0.02), limb(0.01, [[-0.295, 0.735, -0.07], [-0.295, 0.785, -0.05], [-0.295, 0.785, 0.05], [-0.295, 0.735, 0.07]], [0.011, 0.011, 0.011, 0.011])), [-0.42, 0.46, -0.2], [-0.18, 0.82, 0.2], (_x, y, _z, o) => o.setHex(Math.abs(y - 0.66) < 0.008 ? 0x111111 : y > 0.745 ? 0x17181a : 0xb8860f), 0.01, 'handL');
+  }
+  const height = 0.965 + (code % 10) * 0.009;
+  group.position.set(...position);
+  group.rotation.y = baseYaw;
+  group.scale.setScalar(height);
+  let last = 0;
   return {
     group,
-    headGroup,
-    armRight,
-    phaseOffset,
-    baseYaw,
     role: spec.role,
-    dispose: () => {
-      for (const d of disposables) d.dispose();
-    },
+    update: (time) => { f.idle(time, Math.min(0.1, Math.max(0, time - last))); last = time; },
+    dispose: () => { for (const d of own) d.dispose(); },
   };
+}
+
+const TRAPPED: Who[] = ['ana', 'tomas', 'elias', 'marta', 'raul', 'luis'];
+
+/** A trapped person lying propped against the rubble, one hand holding up a phone. Hips by the origin, head toward -x. */
+export function buildSurvivor(seed: number, disposables: Array<{ dispose: () => void }>): THREE.Group {
+  const g = new THREE.Group(), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), b = restBones();
+  g.name = 'atrapado';
+  g.add(b.pelvis);
+  new Person(g, b, { who: TRAPPED[Math.abs(Math.floor(seed * 7.3 + 3.7)) % TRAPPED.length], dress: 'civil', cloth: 0xffffff, vest: 0xffffff, helmet: 0xffffff, label: '', near: 7, dusty: 0.3 }, disposables).face[2] = 0.7;
+  b.pelvis.position.set(0.08, 0.125, 0);
+  boneFrame(V(-0.985, 0.17, 0), V(0.17, 0.985, 0), b.pelvis.quaternion);
+  g.updateMatrixWorld(true);
+  orient(b.spine, V(-0.96, 0.27, 0), V(0.27, 0.96, 0.05));
+  orient(b.chest, V(-0.9, 0.42, 0.02), V(0.42, 0.9, 0.12));
+  orient(b.head, V(-0.74, 0.62, 0.05), V(0.3, 0.42, 0.86));
+  // One knee up with the sole on the floor, the other leg stretched out
+  reach(b.thighL, b.shinL, b.footL, V(0.62, 0.135, 0.16), V(0.1, 1, 0.12), FWD);
+  orient(b.footL, V(-0.1, 1, 0), V(1, 0.08, 0.15));
+  reach(b.thighR, b.shinR, b.footR, V(0.88, 0.09, -0.1), V(0, 1, -0.25), FWD);
+  orient(b.footR, V(-1, 0.18, 0), V(0.2, 0.95, -0.3));
+  reach(b.armL, b.foreL, b.handL, V(-0.25, 0.4, 0.38), V(0.25, -1, 0.3), BACK);
+  setHand(b, 'L', V(-0.05, 1, 0.1).normalize(), V(0.35, 0.05, -0.95).normalize(), 0.55);
+  reach(b.armR, b.foreR, b.handR, V(-0.02, 0.3, -0.02), V(0.1, 0.45, -1), BACK);
+  setHand(b, 'R', V(0.55, -0.15, 0.8).normalize(), V(0.05, -1, 0).normalize(), 0.3);
+  const phoneGeo = new THREE.BoxGeometry(0.074, 0.15, 0.009), phoneMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.3 });
+  const glowGeo = new THREE.PlaneGeometry(0.066, 0.138), glowMat = new THREE.MeshStandardMaterial({ color: 0xdfeeff, emissive: 0xcfe4ff, emissiveIntensity: 1.1 });
+  const phone = new THREE.Mesh(phoneGeo, phoneMat), glow = new THREE.Mesh(glowGeo, glowMat);
+  glow.position.z = 0.0052;
+  phone.add(glow);
+  phone.position.set(-0.245, 0.51, 0.35);
+  phone.rotation.set(-0.12, 2.8, 0.08);
+  g.add(phone);
+  g.updateMatrixWorld(true);
+  b.handL.attach(phone);
+  disposables.push(phoneGeo, phoneMat, glowGeo, glowMat);
+  return g;
 }

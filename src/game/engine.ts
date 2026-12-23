@@ -137,11 +137,27 @@ export interface EngineCallbacks {
   onContextLost: () => void;
 }
 
+export type GraphicsQuality = 'baja' | 'media' | 'alta';
+const QUALITY_KEY = 'binomio_k9_graficas';
+
+/** The player's choice, or the one that suits the device: medium on phones, high on computers. */
+export function savedQuality(): GraphicsQuality {
+  try {
+    const q = window.localStorage.getItem(QUALITY_KEY);
+    if (q === 'baja' || q === 'media' || q === 'alta') return q;
+  } catch { /* storage blocked */ }
+  return detectHandheld() ? 'media' : 'alta';
+}
+export function saveQuality(q: GraphicsQuality): void {
+  try { window.localStorage.setItem(QUALITY_KEY, q); } catch { /* lasts for this visit only */ }
+}
+
 export class SARGameEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: EngineCallbacks;
   private readonly isSoftwareGl: boolean;
-  private readonly isHandheld: boolean;
+  /** Phone budget: fewer hair shells, smaller shadow map, coarser hands. Off in the high setting. */
+  private readonly lean: boolean;
   private readonly k9Quality: K9QualityOptions;
   private readonly maxPixelRatio: number;
   private pixelRatio = 1;
@@ -344,17 +360,18 @@ export class SARGameEngine {
   private readonly curHemiGround = new THREE.Color();
   private readonly tmpColor = new THREE.Color();
 
-  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+  constructor(container: HTMLElement, callbacks: EngineCallbacks, quality: GraphicsQuality = savedQuality()) {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareGl();
-    this.isHandheld = detectHandheld();
+    this.lean = quality !== 'alta';
+    const low = quality === 'baja';
     this.k9Quality = this.isSoftwareGl
       ? { detail: 0.7, shells: 5, locks: 3500 }
-      : this.isHandheld
-        ? { detail: 0.78, shells: 8, locks: 7000 }
+      : this.lean
+        ? low ? { detail: 0.66, shells: 5, locks: 3500 } : { detail: 0.78, shells: 8, locks: 7000 }
         : { detail: 1, shells: 16, locks: 14000 };
-    this.maxPixelRatio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, this.isHandheld ? 1.6 : 2);
+    this.maxPixelRatio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, low ? 1.1 : this.lean ? 1.6 : 2);
     this.pixelRatio = this.maxPixelRatio;
     this.audio = new SARAudioEngine();
 
@@ -397,8 +414,8 @@ export class SARGameEngine {
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50);
     this.sunLight.castShadow = !this.isSoftwareGl;
     const sh = this.sunLight.shadow;
-    sh.mapSize.setScalar(this.isHandheld ? 1024 : 2048);
-    this.shadowHalf = this.isHandheld ? 17 : 24;
+    sh.mapSize.setScalar(this.lean ? 1024 : 2048);
+    this.shadowHalf = low ? 13 : this.lean ? 17 : 24;
     sh.camera.near = 2;
     sh.camera.far = 120;
     sh.camera.left = sh.camera.bottom = -this.shadowHalf;
@@ -413,9 +430,9 @@ export class SARGameEngine {
     this.scene.add(this.rimLight);
 
     // First-person handler rig attached to camera
-    this.handlerRig = new HandlerFirstPersonRig(this.camera, this.isSoftwareGl ? 0.0045 : this.isHandheld ? 0.0034 : 0.0026);
+    this.handlerRig = new HandlerFirstPersonRig(this.camera, this.isSoftwareGl ? 0.0045 : this.lean ? 0.0034 : 0.0026);
 
-    this.precip = new Precipitation(this.isSoftwareGl ? 700 : this.isHandheld ? 1500 : 3200);
+    this.precip = new Precipitation(this.isSoftwareGl ? 700 : this.lean ? 1500 : 3200);
     this.scene.add(this.precip.group);
     this.scene.add(this.voidGlow);
 
@@ -648,7 +665,7 @@ export class SARGameEngine {
       this.teamLevel,
       this.isSoftwareGl
         ? { density: 0.35, terrainSegments: 72 }
-        : this.isHandheld
+        : this.lean
           ? { density: 0.55, terrainSegments: 96 }
           : { density: 1, terrainSegments: 144 }
     );
@@ -819,7 +836,7 @@ export class SARGameEngine {
     this.scene.add(this.boards.root);
     // Officer in charge, by the command tent, with the sector on a whiteboard
     const ic = this.world.usarNpcs.find((n) => n.role === 'ic')?.group.position ?? null;
-    const q3 = this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.7 : 1;
+    const q3 = this.isSoftwareGl ? 0.5 : this.lean ? 0.7 : 1;
     this.post = new CommandPost(f, this.playerPos, ic, [...npcs, ...this.boards.posts.map((p): [number, number] => [p[0], p[1]])], scenario.playRadius, q3, this.maxAnisotropy);
     this.scene.add(this.post.root);
     this.redrawBoard();
@@ -835,18 +852,18 @@ export class SARGameEngine {
       if (ok) { home = new THREE.Vector3(x, y, z); break; }
     }
     home ??= new THREE.Vector3(zone.position[0] + c * 2.6, this.playerPos.y, zone.position[2] - s * 2.6);
-    this.crew = new ExtractionCrew(f, home, zone.yaw + Math.PI, npcs, this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.62 : 1);
+    this.crew = new ExtractionCrew(f, home, zone.yaw + Math.PI, npcs, this.isSoftwareGl ? 0.5 : this.lean ? 0.62 : 1);
     this.scene.add(this.crew.root);
     // The drone waits on the ground on the other side of the handler
     const dx = zone.position[0] * 2 - home.x, dz = zone.position[2] * 2 - home.z;
     const spot = f.nearest(dx, dz, this.playerPos.y, 4), at = spot >= 0 ? f.point(spot) : { x: dx, y: this.playerPos.y, z: dz };
     const by = f.nearest(at.x + 1, at.z + 0.6, at.y, 2.5), pl = by >= 0 ? f.point(by) : { x: at.x + 1, y: at.y, z: at.z + 0.6 };
-    this.drone = new SurveyDrone(new THREE.Vector3(at.x, at.y, at.z), new THREE.Vector3(pl.x, pl.y, pl.z), this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.62 : 1, scenario.playRadius + 1, this.isHandheld);
+    this.drone = new SurveyDrone(new THREE.Vector3(at.x, at.y, at.z), new THREE.Vector3(pl.x, pl.y, pl.z), this.isSoftwareGl ? 0.5 : this.lean ? 0.62 : 1, scenario.playRadius + 1, this.lean);
     this.scene.add(this.drone.root, this.drone.crew);
     const crew = this.crew;
     this.activity = new SceneActivity({
       field: f, world: this.world.group, ground: this.world.groundHeightAt, areas: this.areas, base: [zone.position[0], zone.position[2]],
-      posts: [...npcs, [pl.x, pl.z], [home.x, home.z], [zone.position[0], zone.position[2]]], route: (from, x, z) => crew.route(from, x, z), radius: scenario.playRadius, detail: this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.55 : 0.85,
+      posts: [...npcs, [pl.x, pl.z], [home.x, home.z], [zone.position[0], zone.position[2]]], route: (from, x, z) => crew.route(from, x, z), radius: scenario.playRadius, detail: this.isSoftwareGl ? 0.5 : this.lean ? 0.55 : 0.85,
       practice: Boolean(scenario.isTraining),
     });
     this.scene.add(this.activity.root);
@@ -855,7 +872,7 @@ export class SARGameEngine {
     this.hushed = false;
     this.chatter = 26;
     this.chatterN = Math.floor(Math.random() * RADIO.es.length);
-    this.body3 = new HandlerBody(this.isSoftwareGl ? 0.5 : this.isHandheld ? 0.7 : 1);
+    this.body3 = new HandlerBody(this.isSoftwareGl ? 0.5 : this.lean ? 0.7 : 1);
     this.scene.add(this.body3.root);
     this.body3.place(this.playerPos, this.playerYaw + Math.PI, this.groundAt);
     this.trails = { handler: [], dog: [] };
@@ -3600,7 +3617,7 @@ export class SARGameEngine {
     this.sunLight.target.updateMatrixWorld();
 
     // Phones refresh shadows every other frame
-    if (this.isHandheld) {
+    if (this.lean) {
       this.shadowTick = !this.shadowTick;
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = this.shadowTick;
@@ -3723,6 +3740,7 @@ export class SARGameEngine {
     this.sky.dispose();
     this.audio.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss(); // a new graphics setting builds another renderer in the same page
     if (dom.parentNode === this.container) {
       this.container.removeChild(dom);
     }

@@ -12,7 +12,7 @@ import mh
 H, C, OUT = sys.argv[1:4]
 L, D = np.load(H + '/bajo.npz'), np.load(C + '/cabezas.npz')
 POS = 1 / 16000
-CLASS = {'uniforme': 1, 'chaleco': 2, 'casco': 3}
+CLASS = {'uniforme': 1, 'chaleco': 2, 'casco': 3, 'mano': 4}
 ORDER = ['uniforme', 'bota', 'mano', 'guante', 'braga', 'rodillera', 'cinturon', 'chaleco', 'radio', 'casco', 'correa', 'lampara', 'gafas']
 blob, head, off = [], {'pos': POS, 'huesos': mh.BONES, 'mallas': {}}, 0
 

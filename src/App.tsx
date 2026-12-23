@@ -15,7 +15,7 @@ import { LevelsPanel } from './components/LevelsPanel';
 import { MissionHUD } from './components/MissionHUD';
 import { judge, LevelId, LevelProgress, LevelRun, loadLevels, planLevel, saveLevels } from './game/levels';
 import { getDeploymentZones, SCENARIO_LIST, SCENARIOS, UI_TEXT } from './game/data';
-import { SARGameEngine } from './game/engine';
+import { GraphicsQuality, SARGameEngine, savedQuality, saveQuality } from './game/engine';
 import { BreedId, HudSnapshot, K9Command, Language, MissionDebrief, ScenarioId, UsarTeamLevel, WeatherId } from './game/types';
 import { preloadPeople } from './game/people';
 
@@ -54,7 +54,10 @@ export default function App() {
   const [deploymentZoneId, setDeploymentZoneId] = useState<string>('boo');
   const [weatherId, setWeatherId] = useState<WeatherId>('clear_dust');
   const [dynamicWeather, setDynamicWeather] = useState(true);
+  const [quality, setQuality] = useState<GraphicsQuality>(() => savedQuality());
   const [muted, setMuted] = useState(false);
+  /** What the menu shows now, for a renderer rebuilt with another graphics setting. */
+  const chosen = useRef<(e: SARGameEngine) => void>(() => undefined);
   const [dockOpen, setDockOpen] = useState(true);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [debrief, setDebrief] = useState<MissionDebrief | null>(null);
@@ -67,6 +70,17 @@ export default function App() {
   const runRef = useRef<LevelRun | null>(null);
   const setRun = (r: LevelRun | null) => { runRef.current = r; setRunState(r); };
 
+  chosen.current = (e) => {
+    e.setLanguage(language);
+    if (scenarioId !== 'hatay') e.setScenario(scenarioId);
+    if (breedId !== 'malinois') e.setBreed(breedId);
+    if (teamLevel !== 'heavy') e.setTeamLevel(teamLevel);
+    e.setDeploymentZone(deploymentZoneId);
+    e.setWeather(weatherId);
+    e.setDynamicWeather(dynamicWeather);
+    e.setMuted(muted);
+  };
+  const firstEngine = useRef(true);
   useEffect(() => { preloadPeople(); }, []);
   useEffect(() => {
     const container = mountRef.current;
@@ -95,8 +109,10 @@ export default function App() {
       onContextLost: () => {
         setContextLost(true);
       },
-    });
+    }, quality);
     engineRef.current = engine;
+    if (!firstEngine.current) chosen.current(engine);
+    firstEngine.current = false;
 
     const handleGlobalKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyH') {
@@ -110,7 +126,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [quality]);
 
   const handleLanguageChange = (lang: Language) => {
     setLanguage(lang);
@@ -249,6 +265,8 @@ export default function App() {
           onStart={handleStart}
           tab={menuTab}
           onTab={setMenuTab}
+          quality={quality}
+          onQuality={(q) => { saveQuality(q); setQuality(q); }}
           levels={<LevelsPanel language={language} progress={progress} breedId={breedId} onBreed={handleBreedChange} onStart={startLevel} onResume={() => progress.run && startSearch(progress.run)} />}
         />
       )}

@@ -175,14 +175,14 @@ function label(text: string): THREE.CanvasTexture {
   return t;
 }
 
-export interface Outfit { dress: Dress; cloth: number; vest: number; helmet: number; label: string }
+export interface Outfit { who: Who; dress: Dress; cloth: number; vest: number; helmet: number; label: string }
 
 function outfitMaterial(o: Outfit, own: Array<{ dispose: () => void }>): THREE.MeshStandardMaterial {
   const civil = o.dress === 'civil';
   const m = new THREE.MeshStandardMaterial({ map: tex(civil ? 'civil_c.webp' : 'ropa_c.webp', true, [70, 74, 80, 255]), roughness: 1, metalness: 0, side: THREE.DoubleSide });
   const u = {
     uRel: { value: tex('ropa_n.webp', false, [128, 128, 220, 255]) },
-    uTint: { value: [new THREE.Color(1, 1, 1), new THREE.Color(o.cloth), new THREE.Color(o.vest), new THREE.Color(o.helmet)] },
+    uTint: { value: [o.who === 'luis' ? new THREE.Color(0.24, 0.18, 0.165) : TAN, new THREE.Color(o.cloth), new THREE.Color(o.vest), new THREE.Color(o.helmet)] },
     uLabel: { value: null as THREE.Texture | null },
   };
   if (!civil) { u.uLabel.value = label(o.label); own.push(u.uLabel.value); }
@@ -198,8 +198,8 @@ varying vec3 vRest; varying float vCls; varying float vBack; uniform sampler2D u
 ${TILT}`)
       .replace('#include <map_fragment>', `vec4 tx_ = texture2D(map, vMapUv);
 float dy_ = saturate(tx_.a * 2.0 - 1.0);
-vec3 tc_ = vCls > 2.5 ? uTint[3] : vCls > 1.5 ? uTint[2] : vCls > 0.5 ? uTint[1] : vec3(1.0);
-diffuseColor.rgb *= tx_.rgb * mix(vec3(1.0), tc_, dy_);
+vec3 tc_ = vCls > 3.5 ? vec3(1.0) : vCls > 2.5 ? uTint[3] : vCls > 1.5 ? uTint[2] : vCls > 0.5 ? uTint[1] : vec3(1.0);
+diffuseColor.rgb *= tx_.rgb * mix(vec3(1.0), tc_, dy_) * (vCls > 3.5 ? uTint[0] : vec3(1.0));
 ${civil ? '' : `if (vCls > 1.5 && vCls < 2.5) {
   vec2 lu_ = vBack < 0.0 ? vec2(0.5 - vRest.x / 0.176, 0.375 + (vRest.y - 1.232) / 0.24) : vec2((vRest.x - 0.05) / 0.08, (vRest.y - 1.338) / 0.0275 * 0.34);
   float in_ = vBack < 0.0 ? step(0.36, lu_.y) * step(vRest.y, 1.4) : step(lu_.y, 0.34);
@@ -212,8 +212,12 @@ ${civil ? '' : `if (vCls > 1.5 && vCls < 2.5) {
   return m;
 }
 
+/** People who work outdoors. */
+const TAN = new THREE.Color(0.86, 0.75, 0.68);
+
 function skinMaterial(who: Who): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map: tex(`${who}_c.webp`, true, [150, 110, 90, 255]), roughness: 1, metalness: 0 });
+  if (who !== 'luis') m.color.copy(TAN);
   const u = { uRel: { value: tex(`${who}_n.webp`, false, [128, 128, 150, 255]) } };
   m.onBeforeCompile = (s) => {
     occlude(s as never);
